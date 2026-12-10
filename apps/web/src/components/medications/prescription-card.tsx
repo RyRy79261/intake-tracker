@@ -41,7 +41,7 @@ import { scheduleInEffectOn } from "@intake/core/schedule-window";
 import { useTodayKey } from "@/hooks/use-today-key";
 import { useToast } from "@intake/ui/use-toast";
 import { cn } from "@/lib/utils";
-import type { Prescription } from "@/lib/db";
+import type { PhaseSchedule, Prescription } from "@/lib/db";
 import { toLocalDateKey } from "@/lib/date-utils";
 
 /** How far back the as-needed dose list reaches, in days. */
@@ -251,12 +251,20 @@ export function PrescriptionCard({ prescription, expanded: controlledExpanded, o
     : "";
   const lastPrn = prnLogs[0];
 
+  // A row closed before a unit change keeps its own unit; counting tablets
+  // of a brand in another unit would be wrong, so show the dose alone.
+  function upcomingDoseLabel(row: PhaseSchedule): string {
+    const rowUnit = scheduleDoseUnit(row, unit);
+    if (activeInventory?.unit && activeInventory.unit !== rowUnit) return `${row.dosage}${rowUnit}`;
+    return describeBrandDose(row.dosage, rowUnit, activeInventory).label;
+  }
+
   const brandDoseLine = isAsNeeded
     ? "1 tablet as needed"
     : firstSlot?.pillsPerDose != null && dosageMg != null
       ? `${formatDoseAmount(firstSlot)}${food}`
       : !firstSlot && firstSchedule
-        ? `${describeBrandDose(firstSchedule.dosage, unit, activeInventory).label}${food}`
+        ? `${upcomingDoseLabel(firstSchedule)}${food}`
         : null;
 
   return (
