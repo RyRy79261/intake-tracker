@@ -528,6 +528,17 @@ describe("switchToAsNeeded", () => {
     expect((await db.phaseSchedules.get(later.id))!.effectiveTo).toBeUndefined();
   });
 
+  it("a cancel gives overlapping rows back their own ends", async () => {
+    const { rx, sched } = await seedScheduled();
+    // A dose added from day 2 next to the running one: both stay open.
+    const added = makePhaseSchedule(sched.phaseId, { time: "08:00", effectiveFrom: dayKey(2) });
+    await db.phaseSchedules.add(added);
+    await switchToAsNeeded(rx.id, dayKey(5));
+    expect((await cancelAsNeededSwitch(rx.id)).success).toBe(true);
+    expect((await db.phaseSchedules.get(sched.id))!.effectiveTo).toBeUndefined();
+    expect((await db.phaseSchedules.get(added.id))!.effectiveTo).toBeUndefined();
+  });
+
   it("a cancel restores a first regimen that had not started yet", async () => {
     const { rx, sched } = await seedScheduled();
     await db.phaseSchedules.update(sched.id, { effectiveFrom: dayKey(10) });

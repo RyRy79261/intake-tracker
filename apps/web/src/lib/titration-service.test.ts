@@ -538,6 +538,43 @@ describe("completeTitrationPlan — medicine started inside the plan", () => {
     }
   });
 
+  it("keeps an unlogged later dose as one missed slot for the completion day", async () => {
+    const rxId = await seedPrescription();
+    const plan = await createTitrationPlan({
+      ...singleEntryPlan(rxId, 10, { startImmediately: true }, "00:01"),
+      entries: [{
+        prescriptionId: rxId,
+        unit: "mg",
+        schedules: [
+          { time: "00:01", daysOfWeek: [0, 1, 2, 3, 4, 5, 6], dosage: 10 },
+          { time: "23:58", daysOfWeek: [0, 1, 2, 3, 4, 5, 6], dosage: 10 },
+        ],
+      }],
+    });
+    if (!plan.success) throw new Error("setup");
+    const [titPhase] = await getPhasesForTitrationPlan(plan.data.id);
+    const morning = (await db.phaseSchedules.where("phaseId").equals(titPhase!.id).toArray())
+      .find((s) => s.time === "00:01")!;
+    await db.doseLogs.add(makeDoseLog(rxId, titPhase!.id, morning.id, {
+      scheduledDate: TODAY,
+      scheduledTime: "00:01",
+      status: "taken",
+      actionTimestamp: Date.now(),
+    }));
+    await completeTitrationPlan(plan.data.id);
+
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(Date.now() + 86_400_000);
+      const slots = (await getDailyDoseSchedule(TODAY, getDeviceTimezone()))
+        .filter((s) => s.prescriptionId === rxId)
+        .sort((a, b) => a.localTime.localeCompare(b.localTime));
+      expect(slots.map((s) => [s.localTime, s.status])).toEqual([["00:01", "taken"], ["23:58", "missed"]]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("doses a medicine added for the plan in its box's unit", async () => {
     const rxId = await seedPrescription();
     await db.inventoryItems.add(makeInventoryItem(rxId, { unit: "mcg", strength: 100, isActive: true }));

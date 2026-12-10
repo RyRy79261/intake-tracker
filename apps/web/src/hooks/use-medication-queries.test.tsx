@@ -291,14 +291,19 @@ describe("useSchedulesForPhase day rollover", () => {
       const phase = makeMedicationPhase(rx.id);
       await db.prescriptions.add(rx);
       await db.medicationPhases.add(phase);
-      await db.phaseSchedules.add(makePhaseSchedule(phase.id, { effectiveFrom: "2026-12-11" }));
+      const running = makePhaseSchedule(phase.id, { time: "08:00" });
+      const tomorrow = makePhaseSchedule(phase.id, { time: "20:00", effectiveFrom: "2026-12-11" });
+      await db.phaseSchedules.bulkAdd([running, tomorrow]);
 
       const { result } = renderHook(() => useSchedulesForPhase(phase.id), { wrapper });
-      await vi.waitFor(() => expect(result.current).toEqual([]));
+      // The query has answered (not the loading []), and leaves tomorrow's row out.
+      await vi.waitFor(() => expect(result.current.map((s) => s.id)).toEqual([running.id]));
 
       vi.setSystemTime(new Date("2026-12-11T00:01:00"));
       await vi.advanceTimersByTimeAsync(61_000);
-      await vi.waitFor(() => expect(result.current).toHaveLength(1));
+      await vi.waitFor(() =>
+        expect(result.current.map((s) => s.id).sort()).toEqual([running.id, tomorrow.id].sort()),
+      );
     } finally {
       vi.useRealTimers();
     }

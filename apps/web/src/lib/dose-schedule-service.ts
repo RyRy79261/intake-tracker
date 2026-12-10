@@ -151,11 +151,17 @@ function selectPhasesLiveOn(
   for (const candidates of byPrescription.values()) {
     // selectEffectivePhase only weighs active phases; every candidate here was
     // running on the date, so present them all as active and map back by id.
-    candidates.sort((a, b) => b.startDate - a.startDate);
-    const chosen = selectEffectivePhase(
-      candidates.map((p) => ({ ...p, status: "active" as const })),
+    // A phase with no row on the date did not set that day's doses: the day
+    // a plan completes, its rows close and the promoted copies carry it.
+    const withRows = candidates.filter((p) =>
+      schedules.some((s) => s.phaseId === p.id && scheduleLiveOn(s, dateStr)),
     );
-    const phase = candidates.find((p) => p.id === chosen?.id);
+    const pool = withRows.length > 0 ? withRows : candidates;
+    pool.sort((a, b) => b.startDate - a.startDate);
+    const chosen = selectEffectivePhase(
+      pool.map((p) => ({ ...p, status: "active" as const })),
+    );
+    const phase = pool.find((p) => p.id === chosen?.id);
     if (!phase) continue;
     result.push({
       phase,

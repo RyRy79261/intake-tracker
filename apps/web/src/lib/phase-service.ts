@@ -1,3 +1,4 @@
+import Dexie from "dexie";
 import { db, type MedicationPhase, type PhaseSchedule, type PillShape, type FoodInstruction, type CompoundStrength } from "@/lib/db";
 import { ok, err } from "@intake/core/service";
 import type { ServiceResult } from "@intake/types/service";
@@ -409,8 +410,13 @@ export async function switchToAsNeeded(
       const rows = (await db.phaseSchedules.where("phaseId").equals(maintenance.id).toArray()).filter(isLive);
       if (switchDayOf(rows) !== undefined) throw new Error("A switch to as needed is already set");
 
+      // Each closed row's own end before the switch (none = open), so a
+      // cancel can put back exactly that: rows can overlap, so their ends
+      // cannot be worked out from one another.
+      const closed: { id: string; to: string | null }[] = [];
       for (const s of rows) {
         if (s.effectiveTo && s.effectiveTo <= fromDateKey) continue;
+        closed.push({ id: s.id, to: s.effectiveTo ?? null });
         await w.patch("phaseSchedules", s.id, { effectiveTo: fromDateKey });
       }
 
@@ -423,8 +429,9 @@ export async function switchToAsNeeded(
       await w.audit("phase_completed", {
         phaseId: maintenance.id,
         prescriptionId,
-        action: "switched_to_as_needed",
+        action: SWITCH_AUDIT_ACTION,
         from: fromDateKey,
+        closed,
       });
     });
     return ok(undefined);
@@ -433,30 +440,59 @@ export async function switchToAsNeeded(
   }
 }
 
+const SWITCH_AUDIT_ACTION = "switched_to_as_needed";
+
 /**
- * Undo a "Switch to as needed" that has not happened yet. The rows the
- * switch closed (those ending on its day) are re-chained the way the
- * Apply-from planner chains them: each regimen step runs until the next
- * one starts, and the last stays open. So a later Apply-from change, or a
- * first regimen that had not started yet, comes back as it was.
+ * The rows a switch closed and their ends before it, from the switch's
+ * audit entry (newest first). `undefined` when no entry is found (one made
+ * before this record existed, or not synced to this device yet).
+ */
+async function switchRecord(
+  phaseId: string,
+  boundary: string,
+): Promise<Map<string, string | undefined> | undefined> {
+  const audits = await db.auditLogs
+    .where("[action+timestamp]")
+    .between(["phase_completed", Dexie.minKey], ["phase_completed", Dexie.maxKey])
+    .reverse()
+    .toArray();
+  for (const a of audits) {
+    if (!isLive(a) || !a.details) continue;
+    let d: { action?: string; phaseId?: string; from?: string; closed?: { id: string; to: string | null }[] };
+    try {
+      d = JSON.parse(a.details);
+    } catch {
+      continue;
+    }
+    if (d.action !== SWITCH_AUDIT_ACTION || d.phaseId !== phaseId || d.from !== boundary || !d.closed) continue;
+    return new Map(d.closed.map((c) => [c.id, c.to ?? undefined]));
+  }
+  return undefined;
+}
+
+/**
+ * Undo a "Switch to as needed" that has not happened yet. Each row the
+ * switch closed gets back the end it had before (from the switch's record);
+ * without a record, the rows it closed reopen.
  */
 export async function cancelAsNeededSwitch(prescriptionId: string): Promise<ServiceResult<void>> {
   try {
     const todayKey = toLocalDateKey();
-    await syncedWrite(["medicationPhases", "phaseSchedules"], async (w) => {
-      const phase = (await db.medicationPhases.where("prescriptionId").equals(prescriptionId).toArray())
-        .find((p) => isLive(p) && p.type === "maintenance" && p.status === "active");
-      if (!phase) throw new Error("No switch to as needed is pending");
-      const rows = (await db.phaseSchedules.where("phaseId").equals(phase.id).toArray()).filter(isLive);
-      const boundary = switchDayOf(rows);
-      if (boundary === undefined) throw new Error("No switch to as needed is pending");
-      if (boundary <= todayKey) throw new Error("The switch has already happened");
+    const phase = (await db.medicationPhases.where("prescriptionId").equals(prescriptionId).toArray())
+      .find((p) => isLive(p) && p.type === "maintenance" && p.status === "active");
+    if (!phase) throw new Error("No switch to as needed is pending");
+    const before = await db.phaseSchedules.where("phaseId").equals(phase.id).toArray();
+    const boundary = switchDayOf(before.filter(isLive));
+    if (boundary === undefined) throw new Error("No switch to as needed is pending");
+    if (boundary <= todayKey) throw new Error("The switch has already happened");
+    const record = await switchRecord(phase.id, boundary);
 
-      const closed = rows.filter((r) => r.effectiveTo === boundary);
-      const starts = [...new Set(closed.map((r) => r.effectiveFrom ?? ""))].sort();
-      for (const r of closed) {
-        const next = starts[starts.indexOf(r.effectiveFrom ?? "") + 1];
-        await w.patch("phaseSchedules", r.id, { effectiveTo: next });
+    await syncedWrite(["medicationPhases", "phaseSchedules"], async (w) => {
+      const rows = (await db.phaseSchedules.where("phaseId").equals(phase.id).toArray()).filter(isLive);
+      for (const r of rows) {
+        if (r.effectiveTo !== boundary) continue;
+        if (record && !record.has(r.id)) continue; // already ended there before the switch
+        await w.patch("phaseSchedules", r.id, { effectiveTo: record ? record.get(r.id) : undefined });
       }
       await w.patch("medicationPhases", phase.id, { endDate: undefined });
       await w.audit("phase_activated", {

@@ -240,7 +240,8 @@ export function PrescriptionCard({ prescription, expanded: controlledExpanded, o
       : firstSchedule
         ? formatComboDose(firstSchedule.dosage, unit, activeInventory)
         : undefined;
-  const chip = isAsNeeded ? (brandStrength ?? "—") : (dosageChip ?? "—");
+  // A schedule that starts later still shows its prescribed dose.
+  const chip = isAsNeeded && !startsOn ? (brandStrength ?? "—") : (dosageChip ?? "—");
 
   const hasBadges = !!(activeTitration || pendingTitration || isNegativeStock || isLowStock || hasUntrackedStock);
   const food = effectivePhase?.foodInstruction && effectivePhase.foodInstruction !== "none"

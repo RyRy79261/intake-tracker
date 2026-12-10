@@ -504,10 +504,15 @@ export function CurrentRegimenLoader({
   // its box's unit (as the entry editor and the service resolve it), with
   // no current doses.
   const brand = findActiveBrand(useInventoryForPrescription(prescriptionId));
+  // Same precedence as the entry editor and the service: a titration
+  // phase's unit before the box's (a brand switch does not change it).
+  const titrationUnit = phases
+    .filter((p) => p.type === "titration")
+    .sort((a, b) => b.createdAt - a.createdAt)[0]?.unit;
   const regimen: CurrentRegimen | undefined = maintenance
     ? { unit: maintenance.unit, schedules: schedules.filter((s) => s.enabled) }
-    : brand
-      ? { unit: brand.unit, schedules: [] }
+    : titrationUnit ?? brand?.unit
+      ? { unit: (titrationUnit ?? brand?.unit)!, schedules: [] }
       : undefined;
   // Keyed on content, not array identity: until Dexie resolves, useLiveQuery
   // returns a fresh default [] every render, and reporting on identity would
