@@ -532,7 +532,7 @@ export const phaseSchedules = pgTable(
     effectiveFrom: text("effective_from"),
     effectiveTo: text("effective_to"),
     // On a row a pending switch to as needed closed: its effectiveTo before
-    // the switch ("" = it was open). Null otherwise.
+    // the switch ("open" = it had none). Null otherwise.
     endBeforeSwitch: text("end_before_switch"),
     // NOTE: no `timezone` column — PhaseSchedule omits it; anchorTimezone covers it.
     createdAt: bigint("created_at", { mode: "number" }).notNull(),

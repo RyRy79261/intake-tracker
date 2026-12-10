@@ -369,7 +369,8 @@ export interface PhaseSchedule {
   effectiveTo?: string;
   /**
    * Set only on a row a pending "Switch to as needed" closed: the row's own
-   * `effectiveTo` before the switch ("" when it was open), so a cancel puts
+   * `effectiveTo` before the switch ("open" when it had none; not "",
+   * which sync turns into NULL), so a cancel puts
    * back exactly that. Cleared when the switch is cancelled.
    */
   endBeforeSwitch?: string;

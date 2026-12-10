@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
-import { db } from "@/lib/db";
+import { db, type PhaseSchedule } from "@/lib/db";
+import { normalizePulledRow } from "@/lib/sync-nullable-fields";
 import {
   activatePhase,
   switchToAsNeeded,
@@ -564,6 +565,26 @@ describe("switchToAsNeeded", () => {
     const row = (await db.phaseSchedules.get(sched.id))!;
     expect(row.effectiveTo).toBeUndefined();
     expect(row.endBeforeSwitch).toBeUndefined();
+  });
+
+  it("cancels after the closed rows went through a sync round trip", async () => {
+    const { rx, sched } = await seedScheduled();
+    // A later Apply-from row next to it: one row with an end, one open.
+    const later = makePhaseSchedule(sched.phaseId, { time: "20:00", effectiveFrom: dayKey(2) });
+    await db.phaseSchedules.update(sched.id, { effectiveTo: dayKey(8) });
+    await db.phaseSchedules.add(later);
+    await switchToAsNeeded(rx.id, dayKey(5));
+    // Push sends "" as NULL and pull drops NULL fields: replay that.
+    for (const r of await db.phaseSchedules.toArray()) {
+      const pushed = Object.fromEntries(
+        Object.entries(r).map(([k, v]) => [k, v === "" || v === undefined ? null : v]),
+      );
+      await db.phaseSchedules.put(normalizePulledRow(pushed) as unknown as PhaseSchedule);
+    }
+    await db.auditLogs.clear();
+    expect((await cancelAsNeededSwitch(rx.id)).success).toBe(true);
+    expect((await db.phaseSchedules.get(sched.id))!.effectiveTo).toBe(dayKey(8));
+    expect((await db.phaseSchedules.get(later.id))!.effectiveTo).toBeUndefined();
   });
 
   it("a cancel leaves a row that already ended on the switch day ended", async () => {

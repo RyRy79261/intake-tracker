@@ -416,7 +416,7 @@ export async function switchToAsNeeded(
         if (s.effectiveTo && s.effectiveTo <= fromDateKey) continue;
         await w.patch("phaseSchedules", s.id, {
           effectiveTo: fromDateKey,
-          endBeforeSwitch: s.effectiveTo ?? "",
+          endBeforeSwitch: s.effectiveTo ?? OPEN_END,
         });
       }
 
@@ -438,6 +438,12 @@ export async function switchToAsNeeded(
     return err("Failed to switch to as needed", e);
   }
 }
+
+/**
+ * `endBeforeSwitch` for a row that was open. Not "": sync turns empty
+ * strings into NULL, which would read back as no marker at all.
+ */
+const OPEN_END = "open";
 
 /**
  * Undo a "Switch to as needed" that has not happened yet. Each row the
@@ -465,7 +471,7 @@ export async function cancelAsNeededSwitch(prescriptionId: string): Promise<Serv
       for (const r of rows) {
         if (r.effectiveTo !== boundary || r.endBeforeSwitch === undefined) continue;
         await w.patch("phaseSchedules", r.id, {
-          effectiveTo: r.endBeforeSwitch === "" ? undefined : r.endBeforeSwitch,
+          effectiveTo: r.endBeforeSwitch === OPEN_END ? undefined : r.endBeforeSwitch,
           endBeforeSwitch: undefined,
         });
       }
