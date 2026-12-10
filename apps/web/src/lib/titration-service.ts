@@ -158,7 +158,11 @@ function resolveEntryUnit(
   const live = rxPhases.filter(isLive);
   return (
     pickMaintenancePhase(live)?.unit ??
-    live.find((p) => p.type === "titration")?.unit ??
+    // The newest titration phase, as the dose editor shows (its phase list
+    // is newest first); row order from the table is not meaningful.
+    live
+      .filter((p) => p.type === "titration")
+      .sort((a, b) => b.createdAt - a.createdAt)[0]?.unit ??
     // A medicine added for the plan has no phase yet: dose it in the unit
     // its box is counted in, so pill math divides like for like.
     brandUnit ??
