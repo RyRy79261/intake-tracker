@@ -354,7 +354,11 @@ export function TitrationDrawer({
                 entryIdx={entryIdx}
                 prescriptions={prescriptions}
                 existingRxIds={entries.map((e) => e.prescriptionId).filter(Boolean)}
-                onSelectPrescription={(rxId) => updateEntry(entryIdx, { prescriptionId: rxId })}
+                // The food fields came with a medicine made in the wizard;
+                // another prescription brings its own.
+                onSelectPrescription={(rxId) =>
+                  updateEntry(entryIdx, { prescriptionId: rxId, foodInstruction: undefined, foodNote: undefined })
+                }
                 onCreateNew={() => {
                   setWizardMounted(true);
                   setNewMedEntryIdx(entryIdx);

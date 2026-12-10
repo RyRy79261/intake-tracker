@@ -61,9 +61,14 @@ export function RxEntryCard({
   // The unit the service saves the phase in (resolveEntryUnit): the
   // prescription's own, else its box's for a medicine added for the plan.
   const rxPhases = usePhasesForPrescription(selectedRx?.id);
+  // Same order as the service's pickMaintenancePhase: the running
+  // maintenance phase, else the most recently touched completed one.
+  const maintenance = rxPhases.filter((p) => p.type === "maintenance");
   const doseUnit =
-    rxPhases.find((p) => p.type === "maintenance" && p.status === "active")?.unit ??
-    rxPhases.find((p) => p.type === "maintenance")?.unit ??
+    maintenance.find((p) => p.status === "active")?.unit ??
+    maintenance
+      .filter((p) => p.status === "completed")
+      .sort((a, b) => b.updatedAt - a.updatedAt)[0]?.unit ??
     rxPhases.find((p) => p.type === "titration")?.unit ??
     activeBrand?.unit ??
     "mg";
