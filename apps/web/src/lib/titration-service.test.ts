@@ -24,6 +24,7 @@ import {
   makeMedicationPhase,
   makePhaseSchedule,
   makeDoseLog,
+  makeInventoryItem,
 } from "@/__tests__/fixtures/db-fixtures";
 
 // ---------------------------------------------------------------------------
@@ -489,6 +490,38 @@ describe("completeTitrationPlan — medicine started inside the plan", () => {
     const slots = await slotsFor(rxId);
     expect(slots.map((s) => [s.localTime, s.dosageMg])).toEqual([["20:30", 10]]);
     expect(slots[0]!.phase.type).toBe("maintenance");
+  });
+
+  it("keeps today's taken dose settled after promotion", async () => {
+    const rxId = await seedPrescription();
+    const plan = await createTitrationPlan(singleEntryPlan(rxId, 10, { startImmediately: true }, "00:01"));
+    if (!plan.success) throw new Error("setup");
+    const [titPhase] = await getPhasesForTitrationPlan(plan.data.id);
+    const [titSched] = await db.phaseSchedules.where("phaseId").equals(titPhase!.id).toArray();
+    await db.doseLogs.add(makeDoseLog(rxId, titPhase!.id, titSched!.id, {
+      scheduledDate: TODAY,
+      scheduledTime: "00:01",
+      status: "taken",
+      actionTimestamp: Date.now(),
+    }));
+
+    await completeTitrationPlan(plan.data.id);
+
+    const slots = await slotsFor(rxId);
+    expect(slots).toHaveLength(1);
+    expect(slots[0]!.phase.type).toBe("maintenance");
+    expect(slots[0]!.status).toBe("taken");
+  });
+
+  it("doses a medicine added for the plan in its box's unit", async () => {
+    const rxId = await seedPrescription();
+    await db.inventoryItems.add(makeInventoryItem(rxId, { unit: "mcg", strength: 100, isActive: true }));
+    const input = singleEntryPlan(rxId, 100, { startImmediately: true });
+    delete input.entries[0]!.unit;
+    const plan = await createTitrationPlan(input);
+    if (!plan.success) throw new Error("setup");
+    const [titPhase] = await getPhasesForTitrationPlan(plan.data.id);
+    expect(titPhase!.unit).toBe("mcg");
   });
 
   it("does not create an empty maintenance phase when the titration has no live schedules", async () => {

@@ -18,6 +18,7 @@ import {
   useUpdatePhase,
   useStartNewPhase,
   useSwitchToAsNeeded,
+  useCancelAsNeededSwitch,
   useInventoryForPrescription,
   useUpdateInventoryItem,
   useAdjustStock,
@@ -384,6 +385,15 @@ function ScheduleTab({ prescription }: { prescription: Prescription }) {
     setScheduleDirty(false);
   };
 
+  // A switch to as needed is set for a later day. The rows it closed are
+  // not editable on top of it (a change would run past the switch), so the
+  // tab offers only to cancel it.
+  if (switchingOn) {
+    return (
+      <PendingAsNeededSwitch prescriptionId={prescription.id} switchingOn={switchingOn} />
+    );
+  }
+
   return (
     <div className="flex flex-col gap-4 pb-2">
       {activeTitration && (
@@ -399,11 +409,6 @@ function ScheduleTab({ prescription }: { prescription: Prescription }) {
       {!maintenancePhase && !activeTitration && (
         <p className="border border-line bg-background p-2.5 text-[0.8125rem]">
           Taken as needed. Add a time below to put it back on a schedule.
-        </p>
-      )}
-      {switchingOn && (
-        <p className="border border-line bg-background p-2.5 text-[0.8125rem]">
-          Switches to as needed on {formatShortDate(switchingOn)}.
         </p>
       )}
 
@@ -534,7 +539,7 @@ function ScheduleTab({ prescription }: { prescription: Prescription }) {
         <ApplyFromField value={applyFrom} onChange={setApplyFrom} todayKey={todayKey} />
       )}
 
-      {maintenancePhase && !switchingOn && !dirty && (
+      {maintenancePhase && !dirty && (
         <SwitchToAsNeeded
           prescriptionId={prescription.id}
           todayKey={todayKey}
@@ -561,6 +566,35 @@ function ScheduleTab({ prescription }: { prescription: Prescription }) {
           </Button>
         </div>
       )}
+    </div>
+  );
+}
+
+/** A switch to as needed set for a later day, with a way to cancel it. */
+function PendingAsNeededSwitch({ prescriptionId, switchingOn }: { prescriptionId: string; switchingOn: string }) {
+  const cancel = useCancelAsNeededSwitch();
+  const { toast } = useToast();
+  const onCancel = async () => {
+    try {
+      await cancel.mutateAsync(prescriptionId);
+      toast({ title: "Switch cancelled", description: "The schedule continues." });
+    } catch (e) {
+      toast({
+        title: "Not cancelled",
+        description: e instanceof Error ? e.message : "Try again.",
+        variant: "destructive",
+      });
+    }
+  };
+  return (
+    <div className="flex flex-col gap-2 pb-2">
+      <p className="border border-line bg-background p-2.5 text-[0.8125rem]">
+        Switches to as needed on {formatShortDate(switchingOn)}. The schedule runs until then.
+        To change the schedule or food instruction, cancel the switch first.
+      </p>
+      <Button type="button" variant="outline" className="w-full" onClick={onCancel} disabled={cancel.isPending}>
+        {cancel.isPending ? <Spinner /> : "Cancel switch"}
+      </Button>
     </div>
   );
 }

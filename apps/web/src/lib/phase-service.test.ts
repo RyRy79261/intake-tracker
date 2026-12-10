@@ -3,6 +3,7 @@ import { db } from "@/lib/db";
 import {
   activatePhase,
   switchToAsNeeded,
+  cancelAsNeededSwitch,
   startNewPhase,
   updatePhase,
   deletePhase,
@@ -528,6 +529,31 @@ describe("switchToAsNeeded", () => {
   it("refuses a past date", async () => {
     const { rx } = await seedScheduled();
     expect((await switchToAsNeeded(rx.id, dayKey(-1))).success).toBe(false);
+  });
+
+  it("blocks a schedule edit while a later switch is pending, until it is cancelled", async () => {
+    const { rx, phase, sched } = await seedScheduled();
+    const from = dayKey(4);
+    await switchToAsNeeded(rx.id, from);
+
+    const blocked = await updatePhase({
+      id: phase.id,
+      schedules: [{ id: sched.id, time: "20:30", daysOfWeek: [0, 1, 2, 3, 4, 5, 6], dosage: 20 }],
+      applyFrom: dayKey(5),
+    });
+    expect(blocked.success).toBe(false);
+
+    expect((await cancelAsNeededSwitch(rx.id)).success).toBe(true);
+    const after = await db.medicationPhases.get(phase.id);
+    expect(after!.endDate).toBeUndefined();
+    expect(after!.status).toBe("active");
+    expect((await db.phaseSchedules.get(sched.id))!.effectiveTo).toBeUndefined();
+  });
+
+  it("has nothing to cancel once the switch has happened", async () => {
+    const { rx } = await seedScheduled();
+    await switchToAsNeeded(rx.id, dayKey(0));
+    expect((await cancelAsNeededSwitch(rx.id)).success).toBe(false);
   });
 
   it("can be put back on a schedule with startNewPhase", async () => {

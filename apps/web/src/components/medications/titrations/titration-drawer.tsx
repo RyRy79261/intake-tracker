@@ -93,6 +93,9 @@ export function TitrationDrawer({
   const [aiLoading, setAiLoading] = useState(false);
   // The entry a "+ New medication" pick came from, while its wizard is open.
   const [newMedEntryIdx, setNewMedEntryIdx] = useState<number | null>(null);
+  // Mounted on first use and kept: a closed wizard must close through its
+  // Drawer (open=false), which also pops its browser-history entry.
+  const [wizardMounted, setWizardMounted] = useState(false);
   // Each entry's current maintenance regimen, keyed by prescription id and
   // filled in by <CurrentRegimenLoader>.
   const [regimens, setRegimens] = useState<Record<string, CurrentRegimen | undefined>>({});
@@ -193,6 +196,8 @@ export function TitrationDrawer({
     // No unit: the service inherits the prescription's own (mcg, ml, ...).
     const entryData = entries.map((e) => ({
       prescriptionId: e.prescriptionId,
+      ...(e.foodInstruction && { foodInstruction: e.foodInstruction }),
+      ...(e.foodNote && { foodNote: e.foodNote }),
       schedules: e.schedules.map((s) => ({
         time: s.time,
         daysOfWeek: s.daysOfWeek,
@@ -350,7 +355,10 @@ export function TitrationDrawer({
                 prescriptions={prescriptions}
                 existingRxIds={entries.map((e) => e.prescriptionId).filter(Boolean)}
                 onSelectPrescription={(rxId) => updateEntry(entryIdx, { prescriptionId: rxId })}
-                onCreateNew={() => setNewMedEntryIdx(entryIdx)}
+                onCreateNew={() => {
+                  setWizardMounted(true);
+                  setNewMedEntryIdx(entryIdx);
+                }}
                 onUpdate={(update) => updateEntry(entryIdx, update)}
                 onRemove={() => removeEntry(entryIdx)}
                 onAddSchedule={() => addScheduleToEntry(entryIdx)}
@@ -429,15 +437,32 @@ export function TitrationDrawer({
         </div>
       </DrawerContent>
     </Drawer>
-    {/* Mounted only while in use: a closed wizard would still run its queries. */}
-    {newMedEntryIdx !== null && (
+    {/* Not mounted until first used: a wizard runs its queries even closed. */}
+    {wizardMounted && (
     <AddMedicationWizard
-      open
+      open={newMedEntryIdx !== null}
       onOpenChange={(o) => { if (!o) setNewMedEntryIdx(null); }}
       forTitration
-      onCreated={(rxId) => {
-        if (newMedEntryIdx !== null) updateEntry(newMedEntryIdx, { prescriptionId: rxId });
+      onCreated={(rxId, { foodInstruction, foodNote }) => {
+        const idx = newMedEntryIdx;
         setNewMedEntryIdx(null);
+        if (idx === null) return;
+        // The picker disables a prescription another entry holds; the wizard
+        // can still land on one ("Add to existing"). Two entries for one
+        // prescription would hide one regimen, so keep the entry as it was.
+        if (entries.some((e, i) => i !== idx && e.prescriptionId === rxId)) {
+          toast({
+            title: "Already in this plan",
+            description: "That medication has its own entry. Change the doses there.",
+            variant: "destructive",
+          });
+          return;
+        }
+        updateEntry(idx, {
+          prescriptionId: rxId,
+          foodInstruction,
+          foodNote: foodNote ?? "",
+        });
       }}
     />
     )}

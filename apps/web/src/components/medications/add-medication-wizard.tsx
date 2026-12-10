@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useCallback } from "react";
+import { useState, useCallback, useRef } from "react";
 import {
   Drawer,
   DrawerContent,
@@ -20,7 +20,7 @@ import {
 import { useAuthGate } from "@/components/auth-guard";
 import { useAddPrescription, usePrescriptions, useAddMedicationToPrescription, usePhasesForPrescription } from "@/hooks/use-medication-queries";
 import { useToast } from "@intake/ui/use-toast";
-import type { MedicationPhase, CompoundStrength, Prescription } from "@/lib/db";
+import type { MedicationPhase, CompoundStrength, Prescription, FoodInstruction } from "@/lib/db";
 import { AlertTriangle, ArrowLeft, ArrowRight, Check } from "lucide-react";
 import { Spinner } from "@intake/ui/spinner";
 import { useInteractionCheck } from "@/hooks/use-interaction-check";
@@ -87,8 +87,12 @@ interface AddMedicationWizardProps {
    * is saved with no phase of its own.
    */
   forTitration?: boolean;
-  /** Called with the prescription the save created or stocked. */
-  onCreated?: (prescriptionId: string) => void;
+  /**
+   * Called with the prescription the save created or stocked, and the food
+   * instruction entered (a plan's phase carries it, as there is no other).
+   * Not called for a save that finishes after this wizard was closed.
+   */
+  onCreated?: (prescriptionId: string, info: { foodInstruction: FoodInstruction; foodNote?: string }) => void;
 }
 
 /**
@@ -175,7 +179,11 @@ export function AddMedicationWizard({ open, onOpenChange, forTitration = false, 
     }
   }, [existingPrescriptions, selectedPrescriptionPhases, onFieldChange, patch]);
 
+  // Bumped on every close: a save that finishes after it belongs to a wizard
+  // session that is over, and must not close or fill in a newer one.
+  const sessionRef = useRef(0);
   const handleClose = useCallback(() => {
+    sessionRef.current += 1;
     onOpenChange(false);
     lookup.clear();
     setTimeout(() => {
@@ -250,6 +258,7 @@ export function AddMedicationWizard({ open, onOpenChange, forTitration = false, 
   };
 
   const handleSave = async (choice: DuplicateChoice | null = duplicateChoice) => {
+    const session = sessionRef.current;
     // Combination drugs keep `strength` as the SUM of compound strengths, so
     // the pill math (dosage / strength) stays identical to single-compound.
     const validCompounds = formState.compounds.filter(
@@ -395,8 +404,14 @@ export function AddMedicationWizard({ open, onOpenChange, forTitration = false, 
         });
         createdId = created.prescription.id;
       }
+      if (session !== sessionRef.current) return;
       handleClose();
-      if (createdId) onCreated?.(createdId);
+      if (createdId) {
+        onCreated?.(createdId, {
+          foodInstruction: formState.foodInstruction,
+          ...(formState.foodNote && { foodNote: formState.foodNote }),
+        });
+      }
     } catch (err: unknown) {
       console.error(err);
       toast({

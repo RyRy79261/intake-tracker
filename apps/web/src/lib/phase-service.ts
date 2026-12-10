@@ -232,6 +232,13 @@ export async function updatePhase(input: UpdatePhaseInput): Promise<ServiceResul
         await w.patch("medicationPhases", id, updates);
       }
 
+      // A maintenance phase set to switch to as needed keeps that boundary:
+      // a schedule edit would write rows past it (or reopen closed ones).
+      // The switch is cancelled first (cancelAsNeededSwitch).
+      if (schedules && phase?.type === "maintenance" && phase.status === "active" && phase.endDate !== undefined) {
+        throw new Error("Cancel the switch to as needed before changing the schedule");
+      }
+
       if (schedules && phase && phase.status !== "pending") {
         // A started phase: the change applies from a date, so the days
         // before it keep their time, dose and weekdays.
@@ -405,5 +412,38 @@ export async function switchToAsNeeded(
     return ok(undefined);
   } catch (e) {
     return err("Failed to switch to as needed", e);
+  }
+}
+
+/**
+ * Undo a "Switch to as needed" that has not happened yet: the maintenance
+ * schedules closed at the switch day reopen and the phase loses its end
+ * date. An "Apply from" change the switch dropped does not come back.
+ */
+export async function cancelAsNeededSwitch(prescriptionId: string): Promise<ServiceResult<void>> {
+  try {
+    const todayKey = toLocalDateKey();
+    await syncedWrite(["medicationPhases", "phaseSchedules"], async (w) => {
+      const phase = (await db.medicationPhases.where("prescriptionId").equals(prescriptionId).toArray())
+        .find((p) => isLive(p) && p.type === "maintenance" && p.status === "active" && p.endDate !== undefined);
+      if (!phase || phase.endDate === undefined) throw new Error("No switch to as needed is pending");
+      const boundary = toLocalDateKey(new Date(phase.endDate));
+      if (boundary <= todayKey) throw new Error("The switch has already happened");
+
+      for (const s of await db.phaseSchedules.where("phaseId").equals(phase.id).toArray()) {
+        if (isLive(s) && s.effectiveTo === boundary) {
+          await w.patch("phaseSchedules", s.id, { effectiveTo: undefined });
+        }
+      }
+      await w.patch("medicationPhases", phase.id, { endDate: undefined });
+      await w.audit("phase_activated", {
+        phaseId: phase.id,
+        prescriptionId,
+        action: "as_needed_switch_cancelled",
+      });
+    });
+    return ok(undefined);
+  } catch (e) {
+    return err("Failed to cancel the switch", e);
   }
 }

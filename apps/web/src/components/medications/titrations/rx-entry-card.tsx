@@ -22,8 +22,6 @@ import type { RxEntry } from "@/components/medications/titrations/types";
 import { findActiveBrand } from "@/lib/dose-preview";
 import { DoseAmountInput, DosePreviewLine } from "@/components/medications/dose-amount-field";
 
-// Titration phases are always saved in mg (titration-drawer).
-const TITRATION_UNIT = "mg";
 
 /** Picker value that opens the add-medication wizard instead of selecting. */
 export const NEW_MEDICATION_VALUE = "__new__";
@@ -60,6 +58,15 @@ export function RxEntryCard({
   // The brand each dose is counted against: a combo dose is entered as its
   // tablets, and every dose gets a live "= N tablets of X" readout.
   const activeBrand = findActiveBrand(useInventoryForPrescription(selectedRx?.id));
+  // The unit the service saves the phase in (resolveEntryUnit): the
+  // prescription's own, else its box's for a medicine added for the plan.
+  const rxPhases = usePhasesForPrescription(selectedRx?.id);
+  const doseUnit =
+    rxPhases.find((p) => p.type === "maintenance" && p.status === "active")?.unit ??
+    rxPhases.find((p) => p.type === "maintenance")?.unit ??
+    rxPhases.find((p) => p.type === "titration")?.unit ??
+    activeBrand?.unit ??
+    "mg";
 
   return (
     <div className="flex flex-col gap-2 border border-line p-2">
@@ -135,7 +142,7 @@ export function RxEntryCard({
               <DoseAmountInput
                 dosage={sched.dosage}
                 onDosageChange={(dosage) => onUpdateSchedule(schedIdx, { dosage })}
-                unit={TITRATION_UNIT}
+                unit={doseUnit}
                 brand={activeBrand}
                 className="w-24 font-mono"
               />
@@ -151,7 +158,7 @@ export function RxEntryCard({
                 </Button>
               )}
             </div>
-            <DosePreviewLine dosage={sched.dosage} unit={TITRATION_UNIT} brand={activeBrand} />
+            <DosePreviewLine dosage={sched.dosage} unit={doseUnit} brand={activeBrand} />
           </div>
         ))}
       </div>

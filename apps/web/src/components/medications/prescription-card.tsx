@@ -179,8 +179,13 @@ export function PrescriptionCard({ prescription, expanded: controlledExpanded, o
 
   // A regimen saved with a later start date: nothing is due yet, and the card
   // says when it begins rather than "No doses today".
+  // Only when no row is in effect today: a regimen already running with a
+  // later "Apply from" change (its old rows still apply) has begun.
   const latestSchedules = useLatestSchedulesForPhase(effectivePhase?.id);
-  const startsOn = effectivePhase ? regimenStartsOn(latestSchedules, todayDateStr) : undefined;
+  const schedulesInEffect = useSchedulesForPhase(effectivePhase?.id);
+  const startsOn = effectivePhase && schedulesInEffect.length === 0
+    ? regimenStartsOn(latestSchedules, todayDateStr)
+    : undefined;
 
   let nextDoseLabel: string;
   let nextDue = false;

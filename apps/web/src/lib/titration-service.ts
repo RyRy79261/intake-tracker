@@ -38,6 +38,8 @@ export interface TitrationEntryInput {
    */
   unit?: string;
   foodInstruction?: "before" | "after" | "none";
+  /** Food note for a new phase (a medicine added for the plan has no other). */
+  foodNote?: string;
 }
 
 export interface TitrationScheduleInput {
@@ -147,14 +149,36 @@ function pickMaintenancePhase(rxPhases: readonly MedicationPhase[]): MedicationP
  * the prescription's maintenance unit, else whatever a previous titration
  * phase used. "mg" is only the last resort for a prescription with no phase.
  */
-function resolveEntryUnit(entry: TitrationEntryInput, rxPhases: readonly MedicationPhase[]): string {
+function resolveEntryUnit(
+  entry: TitrationEntryInput,
+  rxPhases: readonly MedicationPhase[],
+  brandUnit?: string,
+): string {
   if (entry.unit) return entry.unit;
   const live = rxPhases.filter(isLive);
   return (
     pickMaintenancePhase(live)?.unit ??
     live.find((p) => p.type === "titration")?.unit ??
+    // A medicine added for the plan has no phase yet: dose it in the unit
+    // its box is counted in, so pill math divides like for like.
+    brandUnit ??
     "mg"
   );
+}
+
+/**
+ * The active brand's unit per prescription. Read before a write
+ * transaction, which does not span inventoryItems.
+ */
+async function activeBrandUnits(prescriptionIds: readonly string[]): Promise<Map<string, string>> {
+  const units = new Map<string, string>();
+  const items = await db.inventoryItems.where("prescriptionId").anyOf([...prescriptionIds]).toArray();
+  for (const item of items) {
+    if (isLive(item) && item.isActive && !item.isArchived && !units.has(item.prescriptionId)) {
+      units.set(item.prescriptionId, item.unit);
+    }
+  }
+  return units;
 }
 
 async function livePhasesForRxInsideTx(prescriptionId: string): Promise<MedicationPhase[]> {
@@ -304,6 +328,8 @@ export async function createTitrationPlan(
       deviceId: sf.deviceId,
     };
 
+    const brandUnits = await activeBrandUnits(input.entries.map((e) => e.prescriptionId));
+
     await syncedWrite(["titrationPlans", "medicationPhases", "phaseSchedules"], async (w) => {
       const phases: MedicationPhase[] = [];
       const schedules: PhaseSchedule[] = [];
@@ -315,9 +341,10 @@ export async function createTitrationPlan(
           id: phaseId,
           prescriptionId: entry.prescriptionId,
           type: "titration",
-          unit: resolveEntryUnit(entry, rxPhases),
+          unit: resolveEntryUnit(entry, rxPhases, brandUnits.get(entry.prescriptionId)),
           startDate: input.startImmediately ? now : (input.recommendedStartDate ?? now),
           foodInstruction: entry.foodInstruction ?? "none",
+          ...(entry.foodNote && { foodNote: entry.foodNote }),
           status: input.startImmediately ? "active" : "pending",
           titrationPlanId: plan.id,
           createdAt: now,
@@ -397,6 +424,8 @@ export async function updateTitrationPlan(
     if (input.notes !== undefined) planUpdates.notes = input.notes;
     if (input.warnings !== undefined) planUpdates.warnings = input.warnings;
 
+    const brandUnits = await activeBrandUnits((input.entries ?? []).map((e) => e.prescriptionId));
+
     await syncedWrite(["titrationPlans", "medicationPhases", "phaseSchedules", "doseLogs"], async (w) => {
       await w.patch("titrationPlans", plan.id, planUpdates);
 
@@ -419,7 +448,7 @@ export async function updateTitrationPlan(
         for (const entry of input.entries) {
           keptRx.add(entry.prescriptionId);
           const rxPhases = await livePhasesForRxInsideTx(entry.prescriptionId);
-          const unit = resolveEntryUnit(entry, rxPhases);
+          const unit = resolveEntryUnit(entry, rxPhases, brandUnits.get(entry.prescriptionId));
           const existing = phaseByRx.get(entry.prescriptionId);
 
           if (existing) {
@@ -464,6 +493,7 @@ export async function updateTitrationPlan(
             unit,
             startDate: running ? now : (input.recommendedStartDate ?? plan.recommendedStartDate ?? now),
             foodInstruction: entry.foodInstruction ?? "none",
+          ...(entry.foodNote && { foodNote: entry.foodNote }),
             status: running ? "active" : "pending",
             titrationPlanId: plan.id,
             createdAt: now,
@@ -550,7 +580,7 @@ export async function completeTitrationPlan(
   try {
     const now = Date.now();
 
-    await syncedWrite(["titrationPlans", "medicationPhases", "phaseSchedules"], async (w) => {
+    await syncedWrite(["titrationPlans", "medicationPhases", "phaseSchedules", "doseLogs"], async (w) => {
       const plan = await db.titrationPlans.get(planId);
       if (!plan) throw new Error("Titration plan not found");
 
@@ -619,6 +649,22 @@ export async function completeTitrationPlan(
             deviceId: sf.deviceId,
           }));
           for (const ns of newSchedules) await w.insert("phaseSchedules", ns);
+
+          // Today's slots are keyed by schedule id. A dose already taken or
+          // skipped today under the titration row follows it to its copy, so
+          // the promoted slot does not show as due again.
+          for (const [i, old] of titSchedules.entries()) {
+            const copy = newSchedules[i];
+            if (!copy) continue;
+            const todays = await db.doseLogs
+              .where("[scheduleId+scheduledDate]")
+              .equals([old.id, todayKey])
+              .toArray();
+            for (const log of todays) {
+              if (!isLive(log)) continue;
+              await w.patch("doseLogs", log.id, { scheduleId: copy.id, phaseId: targetId });
+            }
+          }
 
           if (maintenancePhase.status !== "active") {
             await w.patch("medicationPhases", maintenancePhase.id, { status: "active" });
