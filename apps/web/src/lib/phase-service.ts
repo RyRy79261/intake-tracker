@@ -6,6 +6,7 @@ import { localHHMMStringToUTCMinutes } from "@/lib/timezone";
 import { getScheduleAnchorTimezone, homeAnchorOrUndefined } from "@/lib/schedule-anchor";
 import { buildPhase, buildInventory, buildSchedules, buildTransaction } from "@/lib/medication-builders";
 import { isLive } from "@intake/core/lifecycle";
+import { toLocalDateKey } from "@/lib/date-utils";
 import { selectEffectivePhase } from "@intake/core/effective-phase";
 import { syncedWrite } from "@/lib/synced-write";
 import { writeScheduleChange, type ScheduleChangeOutcome } from "@/lib/medication-schedule-service";
@@ -346,5 +347,63 @@ export async function deletePhase(id: string): Promise<ServiceResult<void>> {
     return ok(undefined);
   } catch (e) {
     return err("Failed to delete phase", e);
+  }
+}
+
+/**
+ * Turn a scheduled prescription into an as-needed one from `fromDateKey`
+ * ("YYYY-MM-DD", device-local, today or later). Its maintenance schedules
+ * close at that day (`effectiveTo`) and the phase gets that day as its
+ * `endDate`; from today it is also completed at once. The rows stay live,
+ * so the days before keep their history and adherence.
+ *
+ * Refused while a titration plan holds the prescription (running or
+ * planned): the plan would bring the schedule back when it completes.
+ */
+export async function switchToAsNeeded(
+  prescriptionId: string,
+  fromDateKey: string,
+): Promise<ServiceResult<void>> {
+  try {
+    const todayKey = toLocalDateKey();
+    if (fromDateKey < todayKey) throw new Error("The switch date can't be in the past");
+
+    await syncedWrite(["medicationPhases", "phaseSchedules"], async (w) => {
+      const phases = (await db.medicationPhases.where("prescriptionId").equals(prescriptionId).toArray())
+        .filter(isLive);
+      const inPlan = phases.some(
+        (p) => p.type === "titration" && !!p.titrationPlanId && (p.status === "active" || p.status === "pending"),
+      );
+      if (inPlan) throw new Error("End or edit the titration first");
+
+      const maintenance = phases.find((p) => p.type === "maintenance" && p.status === "active");
+      if (!maintenance) throw new Error("This medicine has no schedule to end");
+
+      for (const s of await db.phaseSchedules.where("phaseId").equals(maintenance.id).toArray()) {
+        if (!isLive(s)) continue;
+        if (s.effectiveTo && s.effectiveTo <= fromDateKey) continue;
+        if (s.effectiveFrom && s.effectiveFrom >= fromDateKey) {
+          // A change that would only start after the switch never applies.
+          await w.tombstone("phaseSchedules", s.id);
+          continue;
+        }
+        await w.patch("phaseSchedules", s.id, { effectiveTo: fromDateKey });
+      }
+
+      const endDate = new Date(`${fromDateKey}T00:00:00`).getTime();
+      await w.patch("medicationPhases", maintenance.id, {
+        endDate,
+        ...(fromDateKey === todayKey && { status: "completed" as const }),
+      });
+      await w.audit("phase_completed", {
+        phaseId: maintenance.id,
+        prescriptionId,
+        action: "switched_to_as_needed",
+        from: fromDateKey,
+      });
+    });
+    return ok(undefined);
+  } catch (e) {
+    return err("Failed to switch to as needed", e);
   }
 }

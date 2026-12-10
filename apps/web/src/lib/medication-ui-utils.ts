@@ -43,6 +43,27 @@ export function getPendingTitrationPhase(
 }
 
 /**
+ * Whether a maintenance phase still sets doses on `todayKey`: active, and not
+ * past an end date ("Switch to as needed" from a later day sets one).
+ */
+export function isRunningMaintenance(
+  phase: Pick<MedicationPhase, "type" | "status" | "endDate">,
+  todayKey: string,
+): boolean {
+  if (phase.type !== "maintenance" || phase.status !== "active") return false;
+  return phase.endDate === undefined || toLocalDateKey(new Date(phase.endDate)) > todayKey;
+}
+
+/** The day a running maintenance phase is set to switch to as needed, if any. */
+export function asNeededFrom(
+  phase: Pick<MedicationPhase, "type" | "status" | "endDate"> | undefined,
+  todayKey: string,
+): string | undefined {
+  if (!phase || !isRunningMaintenance(phase, todayKey) || phase.endDate === undefined) return undefined;
+  return toLocalDateKey(new Date(phase.endDate));
+}
+
+/**
  * The phase that actually governs dosing right now. An active titration
  * overrides maintenance — mirrors the logic in dose-schedule-service so the UI
  * never shows a schedule that contradicts the day's real doses.

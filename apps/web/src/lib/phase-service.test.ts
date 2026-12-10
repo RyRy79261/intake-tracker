@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import { db } from "@/lib/db";
 import {
   activatePhase,
+  switchToAsNeeded,
   startNewPhase,
   updatePhase,
   deletePhase,
@@ -458,5 +459,90 @@ describe("updatePhase keeps each schedule's anchorTimezone", () => {
     expect(updated.scheduleTimeUTC).toBe(localHHMMStringToUTCMinutes("09:00", "Europe/Berlin"));
     // The old row keeps its time for the days before today.
     expect((await db.phaseSchedules.get(schedule.id))!.time).toBe("08:00");
+  });
+});
+
+// ---------------------------------------------------------------------------
+// switchToAsNeeded
+// ---------------------------------------------------------------------------
+
+describe("switchToAsNeeded", () => {
+  function dayKey(offsetDays: number): string {
+    const d = new Date();
+    d.setDate(d.getDate() + offsetDays);
+    return toLocalDateKey(d);
+  }
+
+  async function seedScheduled() {
+    const rx = makePrescription();
+    await db.prescriptions.add(rx);
+    const phase = makeMedicationPhase(rx.id, { type: "maintenance", status: "active" });
+    await db.medicationPhases.add(phase);
+    const sched = makePhaseSchedule(phase.id, { time: "20:30", dosage: 10 });
+    await db.phaseSchedules.add(sched);
+    return { rx, phase, sched };
+  }
+
+  it("from today: completes the phase and closes its schedules at today", async () => {
+    const { rx, phase, sched } = await seedScheduled();
+    const result = await switchToAsNeeded(rx.id, dayKey(0));
+    expect(result.success).toBe(true);
+
+    const after = await db.medicationPhases.get(phase.id);
+    expect(after!.status).toBe("completed");
+    expect(toLocalDateKey(new Date(after!.endDate!))).toBe(dayKey(0));
+    const row = await db.phaseSchedules.get(sched.id);
+    expect(row!.effectiveTo).toBe(dayKey(0));
+    expect(row!.deletedAt).toBeNull();
+    expect(await getActivePhaseForPrescription(rx.id)).toBeUndefined();
+  });
+
+  it("from a later day: keeps the phase running until then", async () => {
+    const { rx, phase, sched } = await seedScheduled();
+    const from = dayKey(4);
+    await switchToAsNeeded(rx.id, from);
+
+    const after = await db.medicationPhases.get(phase.id);
+    expect(after!.status).toBe("active");
+    expect(toLocalDateKey(new Date(after!.endDate!))).toBe(from);
+    expect((await db.phaseSchedules.get(sched.id))!.effectiveTo).toBe(from);
+  });
+
+  it("drops an Apply-from change that would only start after the switch", async () => {
+    const { rx, phase } = await seedScheduled();
+    const later = makePhaseSchedule(phase.id, { dosage: 20, effectiveFrom: dayKey(6) });
+    await db.phaseSchedules.add(later);
+    await switchToAsNeeded(rx.id, dayKey(3));
+    expect((await db.phaseSchedules.get(later.id))!.deletedAt).not.toBeNull();
+  });
+
+  it("refuses while a titration plan holds the medicine", async () => {
+    const { rx } = await seedScheduled();
+    await db.medicationPhases.add(
+      makeMedicationPhase(rx.id, { type: "titration", status: "pending", titrationPlanId: "plan-1" }),
+    );
+    const result = await switchToAsNeeded(rx.id, dayKey(0));
+    expect(result.success).toBe(false);
+  });
+
+  it("refuses a past date", async () => {
+    const { rx } = await seedScheduled();
+    expect((await switchToAsNeeded(rx.id, dayKey(-1))).success).toBe(false);
+  });
+
+  it("can be put back on a schedule with startNewPhase", async () => {
+    const { rx } = await seedScheduled();
+    await switchToAsNeeded(rx.id, dayKey(0));
+    const back = await startNewPhase({
+      prescriptionId: rx.id,
+      type: "maintenance",
+      unit: "mg",
+      foodInstruction: "none",
+      startDate: Date.now(),
+      schedules: [{ time: "08:00", daysOfWeek: [0, 1, 2, 3, 4, 5, 6], dosage: 10 }],
+    });
+    expect(back.success).toBe(true);
+    const active = await getActivePhaseForPrescription(rx.id);
+    expect(active?.type).toBe("maintenance");
   });
 });

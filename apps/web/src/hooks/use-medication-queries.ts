@@ -28,6 +28,7 @@ import {
 export type { ScheduleChangeOutcome, PendingScheduleChange } from "@/lib/medication-schedule-service";
 export { scheduleDoseUnit } from "@/lib/medication-schedule-service";
 import { startNewPhase, updatePhase, activatePhase, type CreatePhaseInput, type UpdatePhaseInput } from "@/lib/medication-service";
+import { switchToAsNeeded } from "@/lib/phase-service";
 import {
   getTitrationPlans,
   getDueTitrationPlans,
@@ -339,6 +340,13 @@ export function useDeleteSchedule() {
 export function useStartNewPhase() {
   return useMutation({
     mutationFn: async (input: CreatePhaseInput) => unwrap(await startNewPhase(input)),
+  });
+}
+
+export function useSwitchToAsNeeded() {
+  return useMutation({
+    mutationFn: async ({ prescriptionId, from }: { prescriptionId: string; from: string }) =>
+      unwrap(await switchToAsNeeded(prescriptionId, from)),
   });
 }
 

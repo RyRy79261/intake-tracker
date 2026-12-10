@@ -12,6 +12,8 @@ import {
   averageDailyDosage,
   formatTakeToastDescription,
   regimenStartsOn,
+  isRunningMaintenance,
+  asNeededFrom,
 } from "@/lib/medication-ui-utils";
 import type { MedicationPhase } from "@/lib/db";
 import type { DoseSlot, DoseSlotStatus } from "@/lib/dose-schedule-service";
@@ -385,5 +387,20 @@ describe("regimenStartsOn", () => {
   it("ignores disabled rows and is undefined with none", () => {
     expect(regimenStartsOn([], today)).toBeUndefined();
     expect(regimenStartsOn([{ enabled: false, effectiveFrom: "2026-12-15" }], today)).toBeUndefined();
+  });
+});
+
+describe("isRunningMaintenance / asNeededFrom", () => {
+  const today = "2026-12-10";
+  const at = (key: string) => new Date(`${key}T00:00:00`).getTime();
+  it("is running while active with no end date or a later one", () => {
+    expect(isRunningMaintenance({ type: "maintenance", status: "active" }, today)).toBe(true);
+    expect(isRunningMaintenance({ type: "maintenance", status: "active", endDate: at("2026-12-12") }, today)).toBe(true);
+    expect(asNeededFrom({ type: "maintenance", status: "active", endDate: at("2026-12-12") }, today)).toBe("2026-12-12");
+  });
+  it("stops on its end date or once completed", () => {
+    expect(isRunningMaintenance({ type: "maintenance", status: "active", endDate: at(today) }, today)).toBe(false);
+    expect(isRunningMaintenance({ type: "maintenance", status: "completed" }, today)).toBe(false);
+    expect(asNeededFrom({ type: "maintenance", status: "completed" }, today)).toBeUndefined();
   });
 });

@@ -17,6 +17,7 @@ import {
   formatRescheduleTime,
   regimenStartsOn,
   formatShortDate,
+  isRunningMaintenance,
 } from "@/lib/medication-ui-utils";
 import { useNow } from "@/hooks/use-now";
 import { isCombo, formatCompoundShort, formatComboDose } from "@intake/core/compound";
@@ -128,7 +129,14 @@ export function PrescriptionCard({ prescription, expanded: controlledExpanded, o
   // Gate on phasesLoaded: usePhasesForPrescription returns [] while loading, so
   // without this a scheduled prescription would briefly look as-needed and a
   // fast click could log a PRN dose against the wrong regimen.
-  const isAsNeeded = phasesLoaded && !effectivePhase;
+  // A maintenance phase that was switched to as needed (completed, or past
+  // its end date) no longer sets doses either.
+  const isAsNeeded = phasesLoaded && (
+    !effectivePhase ||
+    (effectivePhase.type === "maintenance" &&
+      effectivePhase.status !== "pending" &&
+      !isRunningMaintenance(effectivePhase, todayDateStr))
+  );
 
   const brandStrength = activeInventory
     ? isCombo(activeInventory)
