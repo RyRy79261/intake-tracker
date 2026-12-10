@@ -470,6 +470,44 @@ async function slotsFor(rxId: string) {
   return slots.filter((s) => s.prescriptionId === rxId);
 }
 
+describe("completeTitrationPlan — medicine started inside the plan", () => {
+  it("creates a maintenance phase carrying the final dose when there is none", async () => {
+    const rxId = await seedPrescription();
+    const plan = await createTitrationPlan(singleEntryPlan(rxId, 10, { startImmediately: true }, "20:30"));
+    if (!plan.success) throw new Error("setup");
+
+    const done = await completeTitrationPlan(plan.data.id);
+    expect(done.success).toBe(true);
+
+    const phases = (await db.medicationPhases.where("prescriptionId").equals(rxId).toArray())
+      .filter((p) => p.deletedAt == null);
+    const maintenance = phases.filter((p) => p.type === "maintenance");
+    expect(maintenance).toHaveLength(1);
+    expect(maintenance[0]!.status).toBe("active");
+    expect(maintenance[0]!.unit).toBe("mg");
+
+    const slots = await slotsFor(rxId);
+    expect(slots.map((s) => [s.localTime, s.dosageMg])).toEqual([["20:30", 10]]);
+    expect(slots[0]!.phase.type).toBe("maintenance");
+  });
+
+  it("does not create an empty maintenance phase when the titration has no live schedules", async () => {
+    const rxId = await seedPrescription();
+    const plan = await createTitrationPlan(singleEntryPlan(rxId, 10, { startImmediately: true }));
+    if (!plan.success) throw new Error("setup");
+    const [titPhase] = await getPhasesForTitrationPlan(plan.data.id);
+    for (const s of await db.phaseSchedules.where("phaseId").equals(titPhase!.id).toArray()) {
+      await db.phaseSchedules.update(s.id, { enabled: false });
+    }
+
+    await completeTitrationPlan(plan.data.id);
+
+    const maintenance = (await db.medicationPhases.where("prescriptionId").equals(rxId).toArray())
+      .filter((p) => p.type === "maintenance");
+    expect(maintenance).toHaveLength(0);
+  });
+});
+
 describe("completeTitrationPlan — superseded maintenance schedules", () => {
   it("shows only the promoted dose afterwards (old maintenance schedule disabled)", async () => {
     const { rx, schedule: oldSched } = await seedMaintenance({ dosage: 50 });

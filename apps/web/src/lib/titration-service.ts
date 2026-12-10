@@ -570,10 +570,32 @@ export async function completeTitrationPlan(
           .filter((s) => s.enabled === true && (!s.effectiveTo || s.effectiveTo > todayKey));
 
         const rxPhases = await livePhasesForRxInsideTx(titPhase.prescriptionId);
-        const maintenancePhase = pickMaintenancePhase(rxPhases);
+        let maintenancePhase = pickMaintenancePhase(rxPhases);
+
+        // A medicine that started inside this plan has no maintenance phase
+        // to promote into. Make one from the titration phase, or its final
+        // doses would be dropped and it would read as "as needed".
+        if (!maintenancePhase && titSchedules.length > 0) {
+          maintenancePhase = {
+            id: crypto.randomUUID(),
+            prescriptionId: titPhase.prescriptionId,
+            type: "maintenance",
+            unit: titPhase.unit,
+            startDate: now,
+            foodInstruction: titPhase.foodInstruction,
+            ...(titPhase.foodNote && { foodNote: titPhase.foodNote }),
+            status: "active",
+            createdAt: now,
+            updatedAt: now,
+            deletedAt: null,
+            deviceId: sf.deviceId,
+          };
+          await w.insert("medicationPhases", maintenancePhase);
+        }
 
         if (maintenancePhase) {
-          for (const os of await liveSchedulesForPhaseInsideTx(maintenancePhase.id)) {
+          const targetId = maintenancePhase.id;
+          for (const os of await liveSchedulesForPhaseInsideTx(targetId)) {
             await w.tombstone("phaseSchedules", os.id);
           }
 
@@ -581,7 +603,7 @@ export async function completeTitrationPlan(
           // scheduleTimeUTC stay consistent.
           const newSchedules: PhaseSchedule[] = titSchedules.map((s) => ({
             id: crypto.randomUUID(),
-            phaseId: maintenancePhase.id,
+            phaseId: targetId,
             time: s.time,
             scheduleTimeUTC: s.scheduleTimeUTC,
             anchorTimezone: s.anchorTimezone,
