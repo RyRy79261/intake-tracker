@@ -81,6 +81,14 @@ const STEP_QUESTIONS: Record<WizardStep, string> = {
 interface AddMedicationWizardProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /**
+   * Opened from a titration plan: the plan sets the times and doses, so the
+   * schedule step and the as-needed choice are skipped and the prescription
+   * is saved with no phase of its own.
+   */
+  forTitration?: boolean;
+  /** Called with the prescription the save created or stocked. */
+  onCreated?: (prescriptionId: string) => void;
 }
 
 /**
@@ -105,7 +113,7 @@ const emptyCompounds = (): CompoundStrength[] => [
   { name: "", strength: 0 },
 ];
 
-export function AddMedicationWizard({ open, onOpenChange }: AddMedicationWizardProps) {
+export function AddMedicationWizard({ open, onOpenChange, forTitration = false, onCreated }: AddMedicationWizardProps) {
   const { toast } = useToast();
   const [step, setStep] = useState<WizardStep>("search");
   const showAi = useAuthGate();
@@ -138,7 +146,7 @@ export function AddMedicationWizard({ open, onOpenChange }: AddMedicationWizardP
   // prescription itself, so those steps are skipped.
   const activeSteps = STEPS.filter(s => {
     if ((s === "indication" || s === "dosage") && isExistingPrescription) return false;
-    if (s === "schedule" && (isExistingPrescription || formState.asNeeded)) return false;
+    if (s === "schedule" && (isExistingPrescription || formState.asNeeded || forTitration)) return false;
     return true;
   });
 
@@ -341,13 +349,15 @@ export function AddMedicationWizard({ open, onOpenChange }: AddMedicationWizardP
       const refillDays = parseInt(formState.refillAlertDays) || undefined;
       const refillPills = parseInt(formState.refillAlertPills) || undefined;
       const finalBrandName = formState.brandName || capitalizeWords(formState.searchQuery);
-      const finalSchedules = formState.asNeeded
+      const finalSchedules = formState.asNeeded || forTitration
         ? []
         : formState.schedules
             .filter((s) => s.time && s.daysOfWeek.length > 0)
             .map((s) => ({ ...s, dosage: scheduleDosage }));
 
+      let createdId: string | undefined;
       if (addingToExisting) {
+        createdId = targetPrescriptionId;
         await addMedicationToPrescriptionMutation.mutateAsync({
           prescriptionId: targetPrescriptionId,
           brandName: finalBrandName,
@@ -362,7 +372,7 @@ export function AddMedicationWizard({ open, onOpenChange }: AddMedicationWizardP
           ...(refillPills !== undefined && { refillAlertPills: refillPills }),
         });
       } else {
-        await addPrescriptionMutation.mutateAsync({
+        const created = await addPrescriptionMutation.mutateAsync({
           brandName: finalBrandName,
           genericName: finalGenericName,
           strength,
@@ -383,8 +393,10 @@ export function AddMedicationWizard({ open, onOpenChange }: AddMedicationWizardP
           schedules: finalSchedules,
           ...(formState.startsOn && finalSchedules.length > 0 && { startsOn: formState.startsOn }),
         });
+        createdId = created.prescription.id;
       }
       handleClose();
+      if (createdId) onCreated?.(createdId);
     } catch (err: unknown) {
       console.error(err);
       toast({
@@ -464,7 +476,7 @@ export function AddMedicationWizard({ open, onOpenChange }: AddMedicationWizardP
           <div className="flex flex-none items-center gap-2 px-3.5 pb-1.5 pt-2">
             <div className="min-w-0 flex-1">
               <DrawerTitle className="text-base font-semibold">
-                {isExistingPrescription ? "Add medication" : "Add prescription"}
+                {isExistingPrescription ? "Add medication" : forTitration ? "New medication for plan" : "Add prescription"}
               </DrawerTitle>
               <p className="text-[0.8125rem] text-muted-foreground">
                 Step {currentStepIndex + 1} of {activeSteps.length} ·{" "}
@@ -507,7 +519,7 @@ export function AddMedicationWizard({ open, onOpenChange }: AddMedicationWizardP
               <IndicationStep formState={formState} onFieldChange={onFieldChange} />
             )}
             {step === "dosage" && (
-              <DosageStep formState={formState} onFieldChange={onFieldChange} error={errors.dosage} />
+              <DosageStep formState={formState} onFieldChange={onFieldChange} error={errors.dosage} scheduledByTitration={forTitration} />
             )}
             {step === "schedule" && (
               <ScheduleStep formState={formState} onFieldChange={onFieldChange} />

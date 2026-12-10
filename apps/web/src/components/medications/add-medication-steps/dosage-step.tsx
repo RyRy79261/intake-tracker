@@ -9,11 +9,13 @@ import { formatCompoundFull, isCleanFraction } from "@intake/core/compound";
 import { type FieldChange, DOSE_MULTIPLIERS } from "@/components/medications/add-medication-steps/types";
 
 export function DosageStep({
-  formState, onFieldChange, error,
+  formState, onFieldChange, error, scheduledByTitration = false,
 }: {
   formState: AddMedicationFormState;
   onFieldChange: FieldChange;
   error?: string | undefined;
+  /** The doses come from a titration plan, so there is no as-needed choice. */
+  scheduledByTitration?: boolean;
 }) {
   const { dosageAmount, customDosage, dosageStrength, asNeeded, isCombination, compounds } = formState;
   // The same resolver handleSave uses, so the preview shows exactly what is
@@ -45,6 +47,11 @@ export function DosageStep({
         </p>
       )}
 
+      {scheduledByTitration ? (
+        <p className="text-[0.8125rem] text-muted-foreground">
+          Times and doses come from the titration plan.
+        </p>
+      ) : (
       <div className="flex min-h-11 items-center justify-between gap-3">
         <div>
           <p className="text-sm font-medium">As needed (PRN)</p>
@@ -52,6 +59,7 @@ export function DosageStep({
         </div>
         <Switch checked={asNeeded} onCheckedChange={(v) => onFieldChange("asNeeded", v)} aria-label="As needed (PRN)" />
       </div>
+      )}
 
       <div>
         <Label className="mb-1 block text-[0.8125rem] font-normal text-muted-foreground">

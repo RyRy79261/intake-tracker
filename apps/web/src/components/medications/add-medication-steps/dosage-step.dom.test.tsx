@@ -58,3 +58,11 @@ describe("DosageStep uneven split warning", () => {
     expect(screen.queryByText(/not a whole or half tablet/i)).not.toBeInTheDocument();
   });
 });
+
+describe("DosageStep in a titration plan", () => {
+  it("hides the as-needed switch and says the plan sets the doses", () => {
+    render(<DosageStep formState={state()} onFieldChange={() => {}} scheduledByTitration />);
+    expect(screen.queryByLabelText("As needed (PRN)")).toBeNull();
+    expect(screen.getByText(/come from the titration plan/)).toBeTruthy();
+  });
+});

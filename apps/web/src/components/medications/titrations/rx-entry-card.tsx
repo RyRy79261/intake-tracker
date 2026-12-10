@@ -25,11 +25,15 @@ import { DoseAmountInput, DosePreviewLine } from "@/components/medications/dose-
 // Titration phases are always saved in mg (titration-drawer).
 const TITRATION_UNIT = "mg";
 
+/** Picker value that opens the add-medication wizard instead of selecting. */
+export const NEW_MEDICATION_VALUE = "__new__";
+
 export function RxEntryCard({
   entry,
   prescriptions,
   existingRxIds,
   onSelectPrescription,
+  onCreateNew,
   onUpdate,
   onRemove,
   onAddSchedule,
@@ -41,6 +45,8 @@ export function RxEntryCard({
   prescriptions: Prescription[];
   existingRxIds: string[];
   onSelectPrescription: (rxId: string) => void;
+  /** Add a medicine that is not listed yet; omit to hide the option. */
+  onCreateNew?: () => void;
   onUpdate: (update: Partial<RxEntry>) => void;
   onRemove: () => void;
   onAddSchedule: () => void;
@@ -60,7 +66,9 @@ export function RxEntryCard({
       <div className="flex items-center gap-2">
         <Select
           value={entry.prescriptionId || ""}
-          onValueChange={(val) => onSelectPrescription(val)}
+          onValueChange={(val) =>
+            val === NEW_MEDICATION_VALUE ? onCreateNew?.() : onSelectPrescription(val)
+          }
         >
           <SelectTrigger className="flex-1">
             <SelectValue placeholder="Select prescription..." />
@@ -76,6 +84,9 @@ export function RxEntryCard({
                 {rx.indication ? ` (${rx.indication})` : ""}
               </SelectItem>
             ))}
+            {onCreateNew && (
+              <SelectItem value={NEW_MEDICATION_VALUE}>+ New medication…</SelectItem>
+            )}
           </SelectContent>
         </Select>
         <Button

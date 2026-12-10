@@ -34,6 +34,7 @@ import { sortDaysForDisplay, toLocalDateKey } from "@/lib/date-utils";
 import { ApplyFromField, isApplyFromValid } from "@/components/medications/apply-from-field";
 import { useSettingsStore } from "@/stores/settings-store";
 import { useTitrationDrawerForm } from "@/components/medications/titrations/use-titration-drawer-form";
+import { AddMedicationWizard } from "@/components/medications/add-medication-wizard";
 
 export function TitrationDrawer({
   open,
@@ -90,6 +91,8 @@ export function TitrationDrawer({
   } = form;
 
   const [aiLoading, setAiLoading] = useState(false);
+  // The entry a "+ New medication" pick came from, while its wizard is open.
+  const [newMedEntryIdx, setNewMedEntryIdx] = useState<number | null>(null);
   // Each entry's current maintenance regimen, keyed by prescription id and
   // filled in by <CurrentRegimenLoader>.
   const [regimens, setRegimens] = useState<Record<string, CurrentRegimen | undefined>>({});
@@ -250,6 +253,7 @@ export function TitrationDrawer({
   };
 
   return (
+    <>
     <Drawer open={open} onOpenChange={onOpenChange}>
       <DrawerContent data-domain="meds" className="flex max-h-[90dvh] flex-col bg-panel shadow-[inset_0_3px_0_hsl(var(--meds))] outline-hidden">
         <DrawerHeader className="shrink-0 border-b border-line text-left">
@@ -346,6 +350,7 @@ export function TitrationDrawer({
                 prescriptions={prescriptions}
                 existingRxIds={entries.map((e) => e.prescriptionId).filter(Boolean)}
                 onSelectPrescription={(rxId) => updateEntry(entryIdx, { prescriptionId: rxId })}
+                onCreateNew={() => setNewMedEntryIdx(entryIdx)}
                 onUpdate={(update) => updateEntry(entryIdx, update)}
                 onRemove={() => removeEntry(entryIdx)}
                 onAddSchedule={() => addScheduleToEntry(entryIdx)}
@@ -424,6 +429,19 @@ export function TitrationDrawer({
         </div>
       </DrawerContent>
     </Drawer>
+    {/* Mounted only while in use: a closed wizard would still run its queries. */}
+    {newMedEntryIdx !== null && (
+    <AddMedicationWizard
+      open
+      onOpenChange={(o) => { if (!o) setNewMedEntryIdx(null); }}
+      forTitration
+      onCreated={(rxId) => {
+        if (newMedEntryIdx !== null) updateEntry(newMedEntryIdx, { prescriptionId: rxId });
+        setNewMedEntryIdx(null);
+      }}
+    />
+    )}
+    </>
   );
 }
 

@@ -176,6 +176,28 @@ describe("AddMedicationWizard", () => {
     });
   }, WALK_TIMEOUT);
 
+  it("for a titration plan, skips the schedule step, saves no phase and reports the new id", async () => {
+    const user = userEvent.setup();
+    const onCreated = vi.fn();
+    await renderWithFixtures(
+      <AddMedicationWizard open onOpenChange={() => {}} forTitration onCreated={onCreated} />,
+    );
+
+    await user.type(screen.getByPlaceholderText(/e\.g\. Aviolix/i), "Ezetrol");
+    await user.type(screen.getByPlaceholderText(/e\.g\. 75mg/i), "10mg");
+    await next(user, "Pill Appearance");
+    await next(user, "Indication & Notes");
+    await next(user, "Dosage");
+    expect(screen.getByText(/come from the titration plan/)).toBeInTheDocument();
+    await next(user, "Inventory");
+    await user.click(await screen.findByRole("button", { name: /save medication/i }));
+
+    await vi.waitFor(() => expect(onCreated).toHaveBeenCalledTimes(1));
+    const rxId = onCreated.mock.calls[0]![0] as string;
+    expect((await db.prescriptions.get(rxId))?.genericName).toBe("Ezetrol");
+    expect(await db.medicationPhases.where("prescriptionId").equals(rxId).count()).toBe(0);
+  }, WALK_TIMEOUT);
+
   it("blocks Next when the strength can't be read instead of saving a silent 1mg", async () => {
     const user = userEvent.setup();
     await renderWithFixtures(<AddMedicationWizard open onOpenChange={() => {}} />);
