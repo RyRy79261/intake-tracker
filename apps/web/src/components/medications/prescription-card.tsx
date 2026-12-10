@@ -32,6 +32,7 @@ import {
   useSchedulesInEffect,
   usePrnDoseLogs,
   useUndoPrnDose,
+  scheduleDoseUnit,
 } from "@/hooks/use-medication-queries";
 import { computeRefillStatus } from "@/lib/refill-status";
 import { selectEffectivePhase } from "@intake/core/effective-phase";
@@ -238,7 +239,8 @@ export function PrescriptionCard({ prescription, expanded: controlledExpanded, o
     dosageMg !== undefined
       ? formatComboDose(dosageMg, unit, firstSlot?.inventory)
       : firstSchedule
-        ? formatComboDose(firstSchedule.dosage, unit, activeInventory)
+        // A row of its own unit (closed before a unit change) keeps it.
+        ? formatComboDose(firstSchedule.dosage, scheduleDoseUnit(firstSchedule, unit), activeInventory)
         : undefined;
   // A schedule that starts later still shows its prescribed dose.
   const chip = isAsNeeded && !startsOn ? (brandStrength ?? "—") : (dosageChip ?? "—");

@@ -529,7 +529,9 @@ describe("completeTitrationPlan — medicine started inside the plan", () => {
 
     vi.useFakeTimers({ toFake: ["Date"] });
     try {
-      vi.setSystemTime(Date.now() + 86_400_000);
+      const next = new Date();
+      next.setDate(next.getDate() + 1); // a calendar day, not 24h (DST)
+      vi.setSystemTime(next);
       const slots = (await getDailyDoseSchedule(TODAY, getDeviceTimezone()))
         .filter((s) => s.prescriptionId === rxId);
       expect(slots.map((s) => s.status)).toEqual(["taken"]);
@@ -565,7 +567,9 @@ describe("completeTitrationPlan — medicine started inside the plan", () => {
 
     vi.useFakeTimers({ toFake: ["Date"] });
     try {
-      vi.setSystemTime(Date.now() + 86_400_000);
+      const next = new Date();
+      next.setDate(next.getDate() + 1); // a calendar day, not 24h (DST)
+      vi.setSystemTime(next);
       const slots = (await getDailyDoseSchedule(TODAY, getDeviceTimezone()))
         .filter((s) => s.prescriptionId === rxId)
         .sort((a, b) => a.localTime.localeCompare(b.localTime));

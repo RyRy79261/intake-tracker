@@ -134,7 +134,7 @@ export const SYNC_TABLES: Record<SyncTableName, SyncTableFacts> = {
   phaseSchedules: {
     integerFields: ["scheduleTimeUTC", "createdAt", "updatedAt", "deletedAt"],
     floatFields: ["dosage"],
-    nullableFields: ["unit", "effectiveFrom", "effectiveTo", "deletedAt"],
+    nullableFields: ["unit", "effectiveFrom", "effectiveTo", "endBeforeSwitch", "deletedAt"],
     hasTimezone: false,
     fkParents: [["phaseId", "medicationPhases"]],
   },

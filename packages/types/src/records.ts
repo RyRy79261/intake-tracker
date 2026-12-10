@@ -367,6 +367,12 @@ export interface PhaseSchedule {
    * A row without it applies until it is deleted (`deletedAt`).
    */
   effectiveTo?: string;
+  /**
+   * Set only on a row a pending "Switch to as needed" closed: the row's own
+   * `effectiveTo` before the switch ("" when it was open), so a cancel puts
+   * back exactly that. Cleared when the switch is cancelled.
+   */
+  endBeforeSwitch?: string;
   createdAt: number;
   updatedAt: number;
   deletedAt: number | null;

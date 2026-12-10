@@ -539,17 +539,31 @@ describe("switchToAsNeeded", () => {
     expect((await db.phaseSchedules.get(added.id))!.effectiveTo).toBeUndefined();
   });
 
-  it("refuses a cancel without the switch's record, leaving every row as it is", async () => {
+  it("refuses a cancel when no row carries its end from before the switch", async () => {
     const { rx, sched } = await seedScheduled();
     // A row that already ended on the switch day before the switch.
     const ended = makePhaseSchedule(sched.phaseId, { time: "08:00", effectiveTo: dayKey(5) });
     await db.phaseSchedules.add(ended);
     await switchToAsNeeded(rx.id, dayKey(5));
-    await db.auditLogs.clear(); // as on a device the record has not synced to
+    // As on a device that has the closed rows from before this field existed.
+    for (const r of await db.phaseSchedules.toArray()) {
+      const { endBeforeSwitch: _dropped, ...rest } = r;
+      await db.phaseSchedules.put(rest);
+    }
     const result = await cancelAsNeededSwitch(rx.id);
     expect(result.success).toBe(false);
     expect((await db.phaseSchedules.get(sched.id))!.effectiveTo).toBe(dayKey(5));
     expect((await db.phaseSchedules.get(ended.id))!.effectiveTo).toBe(dayKey(5));
+  });
+
+  it("cancels on a device that has the rows but not the switch's audit entry", async () => {
+    const { rx, sched } = await seedScheduled();
+    await switchToAsNeeded(rx.id, dayKey(5));
+    await db.auditLogs.clear(); // audit entries are not pulled to other devices
+    expect((await cancelAsNeededSwitch(rx.id)).success).toBe(true);
+    const row = (await db.phaseSchedules.get(sched.id))!;
+    expect(row.effectiveTo).toBeUndefined();
+    expect(row.endBeforeSwitch).toBeUndefined();
   });
 
   it("a cancel leaves a row that already ended on the switch day ended", async () => {
