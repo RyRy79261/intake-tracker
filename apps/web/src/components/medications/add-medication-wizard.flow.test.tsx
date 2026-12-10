@@ -136,6 +136,8 @@ describe("AddMedicationWizard — full AI-search flow (MSW integration)", () => 
 
       await user.click(screen.getByRole("button", { name: /next/i }));
       await screen.findByText("Dosage");
+      // As needed is the default; switch it off to give it times.
+      await user.click(screen.getByLabelText("As needed (PRN)"));
 
       await user.click(screen.getByRole("button", { name: /next/i }));
       await screen.findByText("Schedule");

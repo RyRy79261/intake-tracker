@@ -68,6 +68,8 @@ test.describe('Medications', () => {
     // Step 4: Dosage
     await page.click('button:has-text("Next")');
     await expect(page.getByTestId('wizard-step-label')).toHaveText('Dosage');
+    // As needed is the default; switch it off to set a schedule.
+    await page.getByRole('switch').click();
 
     // Step 5: Schedule
     await page.click('button:has-text("Next")');
@@ -135,6 +137,8 @@ test.describe('Medications', () => {
     // Step 4: Dosage
     await page.click('button:has-text("Next")');
     await expect(page.getByTestId('wizard-step-label')).toHaveText('Dosage');
+    // As needed is the default; switch it off to set a schedule.
+    await page.getByRole('switch').click();
 
     // Step 5: Schedule
     await page.click('button:has-text("Next")');
@@ -230,10 +234,10 @@ test.describe('Medications', () => {
     // Indication
     await page.click('button:has-text("Next")');
     await expect(page.locator('text=Indication & Notes')).toBeVisible();
-    // Dosage — flip the "As needed (PRN)" switch so no schedule is required
+    // Dosage — "As needed (PRN)" is on by default, so no schedule is required
     await page.click('button:has-text("Next")');
     await expect(page.getByTestId('wizard-step-label')).toHaveText('Dosage');
-    await page.getByRole('switch').click();
+    await expect(page.getByRole('switch')).toBeChecked();
 
     // As-needed skips the Schedule step → Next lands on Inventory
     await page.click('button:has-text("Next")');
@@ -321,6 +325,8 @@ test.describe('Medications', () => {
     // Dosage: one 5mg pill per dose.
     await expect(wizard.getByTestId('wizard-step-label')).toHaveText('Dosage');
     await wizard.getByRole('radio', { name: '5mg', exact: true }).click();
+    // As needed is the default; switch it off to set a schedule.
+    await wizard.getByRole('switch').click();
     await wizard.getByRole('button', { name: /^Next/ }).click();
 
     // Schedule keeps its default time.
@@ -378,7 +384,7 @@ test.describe('Medications', () => {
     await page.click('button:has-text("Next")'); // Indication
     await page.click('button:has-text("Next")'); // Dosage
     await expect(page.getByTestId('wizard-step-label')).toHaveText('Dosage');
-    await page.getByRole('switch').click(); // As needed: no schedule step
+    await expect(page.getByRole('switch')).toBeChecked(); // As needed by default: no schedule step
     await page.click('button:has-text("Next")');
     await expect(page.locator('text=Current stock')).toBeVisible();
     await page.fill('input[placeholder="e.g. 36"]', '30');

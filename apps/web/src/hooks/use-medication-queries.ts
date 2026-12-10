@@ -253,6 +253,18 @@ export function useSchedulesForPhase(phaseId: string | undefined, dateKey?: stri
   );
 }
 
+/**
+ * The phase's rows in effect on `dateKey`, or `undefined` while loading
+ * (no phase: an empty list). For views that must not read "no rows" before
+ * the query has answered.
+ */
+export function useSchedulesInEffect(phaseId: string | undefined, dateKey: string) {
+  return useLiveQuery(
+    () => phaseId ? getSchedulesForPhase(phaseId, dateKey) : [],
+    [phaseId, dateKey],
+  );
+}
+
 /** Every live row of the phase, closed and later ones included. */
 export function useLiveSchedulesForPhase(phaseId: string | undefined) {
   return useLiveQuery(

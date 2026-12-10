@@ -100,7 +100,8 @@ const INITIAL_STATE: AddMedicationFormState = {
 
   dosageAmount: 1,
   customDosage: "",
-  asNeeded: false,
+  // As needed is the default; switch it off to set times.
+  asNeeded: true,
 
   schedules: [{ time: "08:30", daysOfWeek: [...ALL_DAYS] }],
   startsOn: "",

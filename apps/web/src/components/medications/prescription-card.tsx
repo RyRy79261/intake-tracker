@@ -29,6 +29,7 @@ import {
   useLogPrnDose,
   useSchedulesForPhase,
   useLiveSchedulesForPhase,
+  useSchedulesInEffect,
   usePrnDoseLogs,
   useUndoPrnDose,
 } from "@/hooks/use-medication-queries";
@@ -133,11 +134,17 @@ export function PrescriptionCard({ prescription, expanded: controlledExpanded, o
   // A maintenance phase that was switched to as needed (completed, or past
   // the day its rows were closed) no longer sets doses either.
   const liveRows = useLiveSchedulesForPhase(effectivePhase?.id);
+  // undefined while loading, so the card does not flash "As needed".
+  const schedulesInEffect = useSchedulesInEffect(effectivePhase?.id, todayDateStr);
+  // As needed is the default: a medicine is scheduled only while a schedule
+  // is set for today. Before a later start date, after a switch, or with no
+  // running phase, its doses are logged as needed.
   const isAsNeeded = phasesLoaded && (
     !effectivePhase ||
     (effectivePhase.type === "maintenance" &&
       effectivePhase.status !== "pending" &&
-      !isRunningMaintenance(effectivePhase, liveRows, todayDateStr))
+      !isRunningMaintenance(effectivePhase, liveRows, todayDateStr)) ||
+    (effectivePhase.status === "active" && schedulesInEffect !== undefined && schedulesInEffect.length === 0)
   );
 
   const brandStrength = activeInventory
@@ -185,8 +192,7 @@ export function PrescriptionCard({ prescription, expanded: controlledExpanded, o
   // later "Apply from" change (its old rows still apply) has begun.
   // Read from every live row: a later Apply-from change closes the first
   // regimen's rows, which still start it.
-  const schedulesInEffect = useSchedulesForPhase(effectivePhase?.id, todayDateStr);
-  const startsOn = effectivePhase && schedulesInEffect.length === 0
+  const startsOn = effectivePhase && schedulesInEffect?.length === 0
     ? regimenStartsOn(liveRows, todayDateStr)
     : undefined;
   const startingRows = startsOn
@@ -196,9 +202,7 @@ export function PrescriptionCard({ prescription, expanded: controlledExpanded, o
   let nextDoseLabel: string;
   let nextDue = false;
   if (isAsNeeded) {
-    nextDoseLabel = "As needed";
-  } else if (startsOn && prescriptionSlots.length === 0) {
-    nextDoseLabel = `Starts ${formatShortDate(startsOn)}`;
+    nextDoseLabel = startsOn ? `As needed until ${formatShortDate(startsOn)}` : "As needed";
   } else if (prescriptionSlots.length === 0) {
     nextDoseLabel = "No doses today";
   } else if (allHandled) {

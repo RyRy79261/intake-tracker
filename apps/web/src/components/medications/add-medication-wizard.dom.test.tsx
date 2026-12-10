@@ -50,6 +50,8 @@ async function walkToInventory(user: User, brand: string, strength: string) {
   await next(user, "Pill Appearance");
   await next(user, "Indication & Notes");
   await next(user, "Dosage");
+  // As needed is the default; switch it off to reach the schedule step.
+  await user.click(screen.getByLabelText("As needed (PRN)"));
   await next(user, "Schedule");
   await next(user, "Inventory");
 }
@@ -72,13 +74,31 @@ describe("AddMedicationWizard", () => {
     // Header shows the search step label and the step counter. With no
     // existing prescriptions and the schedule step active, there are 6 steps.
     expect(await screen.findByText("Search Medicine")).toBeInTheDocument();
-    expect(screen.getByText(/step 1 of 6/i)).toBeInTheDocument();
+    expect(screen.getByText(/step 1 of 5/i)).toBeInTheDocument();
     // The brand-name field is the gateway field on the search step.
     expect(screen.getByPlaceholderText(/e\.g\. Aviolix/i)).toBeInTheDocument();
     // Signed out, the AI lookup is a notice with a Sign in link.
     expect(screen.getByText("Sign in to use AI lookup")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Sign in" })).toHaveAttribute("href", "/auth");
     expect(screen.queryByLabelText("Medicine name or brand")).not.toBeInTheDocument();
+  }, WALK_TIMEOUT);
+
+  it("saves a new prescription as needed by default, with no schedule", async () => {
+    const user = userEvent.setup();
+    await renderWithFixtures(<AddMedicationWizard open onOpenChange={() => {}} />);
+    await user.type(screen.getByPlaceholderText(/e\.g\. Aviolix/i), "Paracetamol");
+    await user.type(screen.getByPlaceholderText(/e\.g\. 75mg/i), "500mg");
+    await next(user, "Pill Appearance");
+    await next(user, "Indication & Notes");
+    await next(user, "Dosage");
+    expect(screen.getByLabelText("As needed (PRN)")).toBeChecked();
+    await next(user, "Inventory");
+    await user.click(screen.getByRole("button", { name: /save medication/i }));
+    await vi.waitFor(async () => {
+      const rx = (await db.prescriptions.toArray()).find((p) => p.genericName === "Paracetamol");
+      expect(rx).toBeDefined();
+      expect(await db.medicationPhases.where("prescriptionId").equals(rx!.id).count()).toBe(0);
+    });
   }, WALK_TIMEOUT);
 
   it("blocks Next until the required brand name is supplied", async () => {
@@ -92,7 +112,7 @@ describe("AddMedicationWizard", () => {
     expect(
       await screen.findByText(/medication name is required/i),
     ).toBeInTheDocument();
-    expect(screen.getByText(/step 1 of 6/i)).toBeInTheDocument();
+    expect(screen.getByText(/step 1 of 5/i)).toBeInTheDocument();
   }, WALK_TIMEOUT);
 
   it("advances to the Appearance step once a brand name is entered", async () => {
@@ -110,7 +130,7 @@ describe("AddMedicationWizard", () => {
 
     // Step 2 is "Pill Appearance".
     expect(await screen.findByText("Pill Appearance")).toBeInTheDocument();
-    expect(screen.getByText(/step 2 of 6/i)).toBeInTheDocument();
+    expect(screen.getByText(/step 2 of 5/i)).toBeInTheDocument();
     // A Back button now appears so the user can return to Search.
     expect(
       screen.getByRole("button", { name: /back/i }),
@@ -159,6 +179,8 @@ describe("AddMedicationWizard", () => {
     await screen.findByText("Indication & Notes");
     await user.click(screen.getByRole("button", { name: /next/i }));
     await screen.findByText("Dosage");
+    // As needed is the default; switch it off to give it times.
+    await user.click(screen.getByLabelText("As needed (PRN)"));
     await user.click(screen.getByRole("button", { name: /next/i }));
     await screen.findByText("Schedule");
     await user.click(screen.getByRole("button", { name: /next/i }));
@@ -207,7 +229,7 @@ describe("AddMedicationWizard", () => {
     await user.click(screen.getByRole("button", { name: /next/i }));
 
     expect(await screen.findByText(/enter the strength/i)).toBeInTheDocument();
-    expect(screen.getByText(/step 1 of 6/i)).toBeInTheDocument();
+    expect(screen.getByText(/step 1 of 5/i)).toBeInTheDocument();
   }, WALK_TIMEOUT);
 
   it("saves '1,000 mg' as a 1000mg pill and shows the parsed strength", async () => {
@@ -221,6 +243,7 @@ describe("AddMedicationWizard", () => {
     await next(user, "Dosage");
     // The dosage preview reads the same parsed value that gets saved.
     expect(screen.getByText(/1 pill = 1000 mg/i)).toBeInTheDocument();
+    await user.click(screen.getByLabelText("As needed (PRN)"));
     await next(user, "Schedule");
     await next(user, "Inventory");
     await user.click(screen.getByRole("button", { name: /save medication/i }));
