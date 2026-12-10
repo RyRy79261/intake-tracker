@@ -1,3 +1,4 @@
+import { toLocalDateKey } from "@/lib/date-utils";
 import { db, type Prescription, type MedicationPhase, type InventoryItem, type PhaseSchedule, type PillShape, type FoodInstruction, type CompoundStrength } from "@/lib/db";
 import { ok, err } from "@intake/core/service";
 import type { ServiceResult } from "@intake/types/service";
@@ -32,6 +33,12 @@ export interface CreatePrescriptionInput {
 
   // Schedules
   schedules: { time: string; daysOfWeek: number[]; dosage: number }[];
+  /**
+   * First day the schedules apply ("YYYY-MM-DD", device-local). Omit, or
+   * pass today or earlier, to start at once. A later day is written as the
+   * schedules' `effectiveFrom`, so no dose or reminder comes before it.
+   */
+  startsOn?: string;
 }
 
 // ---------------------------------------------------------------------------
@@ -75,8 +82,16 @@ export async function addPrescription(input: CreatePrescriptionInput): Promise<S
 
     // PRN / as-needed meds: no phase or schedules when schedule list is empty
     const hasSchedules = input.schedules.length > 0;
-    const phase = hasSchedules ? buildPhase(prescription.id, input, now) : null;
-    const schedules = phase ? buildSchedules(phase.id, input.schedules, now) : [];
+    const startsLater = input.startsOn !== undefined && input.startsOn > toLocalDateKey(new Date(now));
+    const phase = hasSchedules
+      ? buildPhase(prescription.id, {
+          ...input,
+          ...(startsLater && { startDate: new Date(`${input.startsOn}T00:00:00`).getTime() }),
+        }, now)
+      : null;
+    const schedules = phase
+      ? buildSchedules(phase.id, input.schedules, now, startsLater ? input.startsOn : undefined)
+      : [];
 
     await syncedWrite(["prescriptions", "medicationPhases", "inventoryItems", "phaseSchedules", "inventoryTransactions"], async (w) => {
       await w.insert("prescriptions", prescription);

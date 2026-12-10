@@ -80,6 +80,7 @@ export function buildSchedules(
   phaseId: string,
   schedules: { time: string; daysOfWeek: number[]; dosage: number }[],
   now: number,
+  effectiveFrom?: string,
 ): PhaseSchedule[] {
   const sf = syncFields();
   const tz = getScheduleAnchorTimezone();
@@ -92,6 +93,7 @@ export function buildSchedules(
     dosage: s.dosage,
     daysOfWeek: s.daysOfWeek,
     enabled: true,
+    ...(effectiveFrom && { effectiveFrom }),
     createdAt: now,
     updatedAt: now,
     deletedAt: null,

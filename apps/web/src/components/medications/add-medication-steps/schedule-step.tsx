@@ -9,7 +9,7 @@ import type {
   ScheduleEntry,
 } from "@/hooks/use-add-medication-form";
 import { type FieldChange, ALL_DAYS, DAY_LABELS_SHORT } from "@/components/medications/add-medication-steps/types";
-import { weekDayOrder } from "@/lib/date-utils";
+import { weekDayOrder, toLocalDateKey } from "@/lib/date-utils";
 import { useSettingsStore } from "@/stores/settings-store";
 
 export function ScheduleStep({
@@ -18,7 +18,8 @@ export function ScheduleStep({
   formState: AddMedicationFormState;
   onFieldChange: FieldChange;
 }) {
-  const { schedules } = formState;
+  const { schedules, startsOn } = formState;
+  const todayKey = toLocalDateKey();
   const weekStartsOn = useSettingsStore((s) => s.weekStartsOn);
   const setSchedules = (next: ScheduleEntry[]) => onFieldChange("schedules", next);
 
@@ -51,6 +52,22 @@ export function ScheduleStep({
 
   return (
     <div className="flex flex-col gap-1.5">
+      <label className="block">
+        <span className="mb-1 block text-[0.8125rem] text-muted-foreground">Starts</span>
+        <Input
+          type="date"
+          value={startsOn || todayKey}
+          min={todayKey}
+          onChange={(e) => onFieldChange("startsOn", e.target.value)}
+          className="font-mono"
+          aria-label="Start date"
+        />
+      </label>
+      {startsOn > todayKey && (
+        <p className="text-[0.8125rem] text-muted-foreground">
+          No doses or reminders before this day.
+        </p>
+      )}
       {schedules.map((sched, i) => (
         <div key={i} className="flex flex-col gap-2 border border-line bg-background p-2">
           <div className="flex items-end gap-1.5">

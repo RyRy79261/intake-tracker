@@ -381,6 +381,7 @@ export function AddMedicationWizard({ open, onOpenChange }: AddMedicationWizardP
           ...(refillPills !== undefined && { refillAlertPills: refillPills }),
           ...(formState.notes && { notes: formState.notes }),
           schedules: finalSchedules,
+          ...(formState.startsOn && finalSchedules.length > 0 && { startsOn: formState.startsOn }),
         });
       }
       handleClose();

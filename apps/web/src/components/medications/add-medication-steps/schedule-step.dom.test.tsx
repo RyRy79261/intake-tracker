@@ -41,3 +41,20 @@ describe("ScheduleStep day picker", () => {
     expect(onFieldChange).toHaveBeenCalledWith("schedules", [{ time: "08:00", daysOfWeek: [1, 6] }]);
   });
 });
+
+describe("ScheduleStep start date", () => {
+  it("defaults to today and reports a picked day", async () => {
+    const onFieldChange = vi.fn();
+    const formState = { schedules: [{ time: "08:00", daysOfWeek: [1] }], startsOn: "" } as unknown as AddMedicationFormState;
+    render(<ScheduleStep formState={formState} onFieldChange={onFieldChange} />);
+    const input = screen.getByLabelText("Start date") as HTMLInputElement;
+    expect(input.value).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    expect(screen.queryByText(/No doses or reminders before/)).toBeNull();
+  });
+
+  it("explains a later start", () => {
+    const formState = { schedules: [{ time: "08:00", daysOfWeek: [1] }], startsOn: "2999-01-01" } as unknown as AddMedicationFormState;
+    render(<ScheduleStep formState={formState} onFieldChange={vi.fn()} />);
+    expect(screen.getByText(/No doses or reminders before this day/)).toBeTruthy();
+  });
+});

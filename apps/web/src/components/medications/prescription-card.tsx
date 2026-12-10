@@ -15,6 +15,8 @@ import {
   getPendingTitrationPhase,
   getCurrentTimeHHMM,
   formatRescheduleTime,
+  regimenStartsOn,
+  formatShortDate,
 } from "@/lib/medication-ui-utils";
 import { useNow } from "@/hooks/use-now";
 import { isCombo, formatCompoundShort, formatComboDose } from "@intake/core/compound";
@@ -25,6 +27,7 @@ import {
   useDailyDoseSchedule,
   useLogPrnDose,
   useSchedulesForPhase,
+  useLatestSchedulesForPhase,
   usePrnDoseLogs,
   useUndoPrnDose,
 } from "@/hooks/use-medication-queries";
@@ -166,10 +169,17 @@ export function PrescriptionCard({ prescription, expanded: controlledExpanded, o
     });
   };
 
+  // A regimen saved with a later start date: nothing is due yet, and the card
+  // says when it begins rather than "No doses today".
+  const latestSchedules = useLatestSchedulesForPhase(effectivePhase?.id);
+  const startsOn = effectivePhase ? regimenStartsOn(latestSchedules, todayDateStr) : undefined;
+
   let nextDoseLabel: string;
   let nextDue = false;
   if (isAsNeeded) {
     nextDoseLabel = "As needed";
+  } else if (startsOn && prescriptionSlots.length === 0) {
+    nextDoseLabel = `Starts ${formatShortDate(startsOn)}`;
   } else if (prescriptionSlots.length === 0) {
     nextDoseLabel = "No doses today";
   } else if (allHandled) {

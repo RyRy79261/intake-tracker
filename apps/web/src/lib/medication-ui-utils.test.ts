@@ -11,6 +11,7 @@ import {
   formatSupplyRemaining,
   averageDailyDosage,
   formatTakeToastDescription,
+  regimenStartsOn,
 } from "@/lib/medication-ui-utils";
 import type { MedicationPhase } from "@/lib/db";
 import type { DoseSlot, DoseSlotStatus } from "@/lib/dose-schedule-service";
@@ -363,5 +364,26 @@ describe("computeProgress", () => {
     const result = computeProgress(slots(["taken", "skipped"]));
     expect(result.pct).toBe(100);
     expect(result.allDone).toBe(true);
+  });
+});
+
+describe("regimenStartsOn", () => {
+  const today = "2026-12-10";
+  it("returns the earliest start when no enabled row has begun", () => {
+    expect(regimenStartsOn([
+      { enabled: true, effectiveFrom: "2026-12-16" },
+      { enabled: true, effectiveFrom: "2026-12-15" },
+    ], today)).toBe("2026-12-15");
+  });
+  it("is undefined once any row is in effect", () => {
+    expect(regimenStartsOn([
+      { enabled: true },
+      { enabled: true, effectiveFrom: "2026-12-15" },
+    ], today)).toBeUndefined();
+    expect(regimenStartsOn([{ enabled: true, effectiveFrom: today }], today)).toBeUndefined();
+  });
+  it("ignores disabled rows and is undefined with none", () => {
+    expect(regimenStartsOn([], today)).toBeUndefined();
+    expect(regimenStartsOn([{ enabled: false, effectiveFrom: "2026-12-15" }], today)).toBeUndefined();
   });
 });

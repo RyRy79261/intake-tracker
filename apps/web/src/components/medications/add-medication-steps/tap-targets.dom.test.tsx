@@ -37,6 +37,7 @@ function state(overrides: Partial<AddMedicationFormState> = {}): AddMedicationFo
     currentStock: "",
     refillAlertDays: "",
     refillAlertPills: "",
+    startsOn: "",
     ...overrides,
   };
 }

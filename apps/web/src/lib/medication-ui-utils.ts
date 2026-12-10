@@ -369,3 +369,28 @@ export function doseStatusLine(slot: DoseSlot, now: number = Date.now()): string
 export function medsCount(n: number): string {
   return `${n} ${n === 1 ? "med" : "meds"}`;
 }
+
+/**
+ * The day a regimen that has not begun yet starts: the earliest
+ * `effectiveFrom` when every enabled row starts after `todayKey`. `undefined`
+ * once any row is in effect (or there are no rows), so a running
+ * prescription with a later "Apply from" change is not reported as unstarted.
+ */
+export function regimenStartsOn(
+  schedules: readonly { enabled: boolean; effectiveFrom?: string | null }[],
+  todayKey: string,
+): string | undefined {
+  const enabled = schedules.filter((s) => s.enabled);
+  if (enabled.length === 0) return undefined;
+  let first: string | undefined;
+  for (const s of enabled) {
+    if (!s.effectiveFrom || s.effectiveFrom <= todayKey) return undefined;
+    if (first === undefined || s.effectiveFrom < first) first = s.effectiveFrom;
+  }
+  return first;
+}
+
+/** "Dec 15" for a "YYYY-MM-DD" key. */
+export function formatShortDate(dateKey: string): string {
+  return new Date(`${dateKey}T12:00:00`).toLocaleDateString("en-US", { month: "short", day: "numeric" });
+}
