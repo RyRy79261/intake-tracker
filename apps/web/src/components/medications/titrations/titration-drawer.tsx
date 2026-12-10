@@ -16,6 +16,7 @@ import { AlertTriangle, Plus, TrendingUp } from "lucide-react";
 import { Spinner } from "@intake/ui/spinner";
 import {
   useCreateTitrationPlan,
+  useInventoryForPrescription,
   useNewestPendingChangeDay,
   usePhasesForPrescription,
   usePhasesForTitrationPlan,
@@ -34,6 +35,7 @@ import { sortDaysForDisplay, toLocalDateKey } from "@/lib/date-utils";
 import { ApplyFromField, isApplyFromValid } from "@/components/medications/apply-from-field";
 import { useSettingsStore } from "@/stores/settings-store";
 import { useTitrationDrawerForm } from "@/components/medications/titrations/use-titration-drawer-form";
+import { findActiveBrand } from "@/lib/dose-preview";
 import { AddMedicationWizard } from "@/components/medications/add-medication-wizard";
 
 export function TitrationDrawer({
@@ -136,7 +138,7 @@ export function TitrationDrawer({
           unit,
         );
         const currentSummary = current ? summarizeRegimen(current.schedules, unit) : undefined;
-        const currentDosage = current && currentSummary
+        const currentDosage = current && current.schedules.length > 0 && currentSummary
           ? `${currentSummary.averageDaily} (${current.schedules
             .map((s) => `${s.dosage}${unit} at ${s.time} (${describeDays(s.daysOfWeek)})`)
             .join("; ")})`
@@ -469,7 +471,7 @@ export function TitrationDrawer({
         updateEntry(idx, {
           prescriptionId: rxId,
           foodInstruction,
-          foodNote: foodNote ?? "",
+          foodNote,
         });
       }}
     />
@@ -498,9 +500,15 @@ export function CurrentRegimenLoader({
   const phases = usePhasesForPrescription(prescriptionId);
   const maintenance = getMaintenancePhase(phases);
   const schedules = useSchedulesForPhase(maintenance?.id);
+  // A medicine added for the plan has no maintenance phase: it is dosed in
+  // its box's unit (as the entry editor and the service resolve it), with
+  // no current doses.
+  const brand = findActiveBrand(useInventoryForPrescription(prescriptionId));
   const regimen: CurrentRegimen | undefined = maintenance
     ? { unit: maintenance.unit, schedules: schedules.filter((s) => s.enabled) }
-    : undefined;
+    : brand
+      ? { unit: brand.unit, schedules: [] }
+      : undefined;
   // Keyed on content, not array identity: until Dexie resolves, useLiveQuery
   // returns a fresh default [] every render, and reporting on identity would
   // loop (report -> parent state -> re-render -> new [] -> report ...).

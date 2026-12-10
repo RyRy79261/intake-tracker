@@ -97,7 +97,7 @@ interface AddMedicationWizardProps {
    * instruction entered (a plan's phase carries it, as there is no other).
    * Not called for a save that finishes after this wizard was closed.
    */
-  onCreated?: (prescriptionId: string, info: { foodInstruction: FoodInstruction; foodNote?: string }) => void;
+  onCreated?: (prescriptionId: string, info: { foodInstruction?: FoodInstruction; foodNote?: string }) => void;
 }
 
 /**
@@ -436,10 +436,17 @@ export function AddMedicationWizard({ open, onOpenChange, forTitration = false, 
       if (session !== sessionRef.current) return;
       handleClose();
       if (createdId) {
-        onCreated?.(createdId, {
-          foodInstruction: formState.foodInstruction,
-          ...(formState.foodNote && { foodNote: formState.foodNote }),
-        });
+        // Only a new prescription brings food details: an existing one keeps
+        // its own (the wizard skips those fields for it).
+        onCreated?.(
+          createdId,
+          addingToExisting
+            ? {}
+            : {
+                foodInstruction: formState.foodInstruction,
+                ...(formState.foodNote && { foodNote: formState.foodNote }),
+              },
+        );
       }
     } catch (err: unknown) {
       console.error(err);

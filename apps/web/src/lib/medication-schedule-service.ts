@@ -45,6 +45,12 @@ export async function getSchedulesForPhase(
   return records.filter((s) => isLive(s) && scheduleInEffectOn(s, dateKey));
 }
 
+/** Every live row of the phase, closed and later ones included. */
+export async function getLiveSchedulesForPhase(phaseId: string): Promise<PhaseSchedule[]> {
+  const records = await db.phaseSchedules.where("phaseId").equals(phaseId).toArray();
+  return records.filter(isLive);
+}
+
 /**
  * The phase's newest regimen: live rows that no "Apply from" edit has
  * closed, also those that start later. The edit drawer edits these.

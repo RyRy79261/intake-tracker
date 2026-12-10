@@ -232,11 +232,14 @@ export async function updatePhase(input: UpdatePhaseInput): Promise<ServiceResul
         await w.patch("medicationPhases", id, updates);
       }
 
-      // A maintenance phase set to switch to as needed keeps that boundary:
-      // a schedule edit would write rows past it (or reopen closed ones).
-      // The switch is cancelled first (cancelAsNeededSwitch).
-      if (schedules && phase?.type === "maintenance" && phase.status === "active" && phase.endDate !== undefined) {
-        throw new Error("Cancel the switch to as needed before changing the schedule");
+      // A maintenance phase set to switch to as needed (every row closed)
+      // keeps that boundary: a schedule edit would write rows past it. The
+      // switch is cancelled first (cancelAsNeededSwitch).
+      if (schedules && phase?.type === "maintenance" && phase.status === "active") {
+        const rows = (await db.phaseSchedules.where("phaseId").equals(id).toArray()).filter(isLive);
+        if (switchDayOf(rows) !== undefined) {
+          throw new Error("Cancel the switch to as needed before changing the schedule");
+        }
       }
 
       if (schedules && phase && phase.status !== "pending") {
@@ -358,11 +361,28 @@ export async function deletePhase(id: string): Promise<ServiceResult<void>> {
 }
 
 /**
+ * The day a pending or past "Switch to as needed" takes effect, read from
+ * the phase's live rows (see asNeededSwitchDay): every enabled row closed.
+ */
+function switchDayOf(rows: readonly PhaseSchedule[]): string | undefined {
+  const enabled = rows.filter((r) => isLive(r) && r.enabled);
+  if (enabled.length === 0) return undefined;
+  let last: string | undefined;
+  for (const r of enabled) {
+    if (!r.effectiveTo) return undefined;
+    if (last === undefined || r.effectiveTo > last) last = r.effectiveTo;
+  }
+  return last;
+}
+
+/**
  * Turn a scheduled prescription into an as-needed one from `fromDateKey`
- * ("YYYY-MM-DD", device-local, today or later). Its maintenance schedules
- * close at that day (`effectiveTo`) and the phase gets that day as its
- * `endDate`; from today it is also completed at once. The rows stay live,
- * so the days before keep their history and adherence.
+ * ("YYYY-MM-DD", device-local, today or later). Every maintenance row that
+ * runs on or past that day closes there (`effectiveTo`): rows that start
+ * later get an empty window, so they never apply but a cancel can bring
+ * them back. All rows closed is what marks the switch; the phase's
+ * `endDate` is only a record (a maintenance phase re-activated after a
+ * titration keeps an old one). From today the phase is also completed.
  *
  * Refused while a titration plan holds the prescription (running or
  * planned): the plan would bring the schedule back when it completes.
@@ -386,18 +406,16 @@ export async function switchToAsNeeded(
       const maintenance = phases.find((p) => p.type === "maintenance" && p.status === "active");
       if (!maintenance) throw new Error("This medicine has no schedule to end");
 
-      for (const s of await db.phaseSchedules.where("phaseId").equals(maintenance.id).toArray()) {
-        if (!isLive(s)) continue;
+      const rows = (await db.phaseSchedules.where("phaseId").equals(maintenance.id).toArray()).filter(isLive);
+      if (switchDayOf(rows) !== undefined) throw new Error("A switch to as needed is already set");
+
+      for (const s of rows) {
         if (s.effectiveTo && s.effectiveTo <= fromDateKey) continue;
-        if (s.effectiveFrom && s.effectiveFrom >= fromDateKey) {
-          // A change that would only start after the switch never applies.
-          await w.tombstone("phaseSchedules", s.id);
-          continue;
-        }
         await w.patch("phaseSchedules", s.id, { effectiveTo: fromDateKey });
       }
 
-      const endDate = new Date(`${fromDateKey}T00:00:00`).getTime();
+      // Noon, so the day reads the same in any nearby time zone.
+      const endDate = new Date(`${fromDateKey}T12:00:00`).getTime();
       await w.patch("medicationPhases", maintenance.id, {
         endDate,
         ...(fromDateKey === todayKey && { status: "completed" as const }),
@@ -416,24 +434,29 @@ export async function switchToAsNeeded(
 }
 
 /**
- * Undo a "Switch to as needed" that has not happened yet: the maintenance
- * schedules closed at the switch day reopen and the phase loses its end
- * date. An "Apply from" change the switch dropped does not come back.
+ * Undo a "Switch to as needed" that has not happened yet. The rows the
+ * switch closed (those ending on its day) are re-chained the way the
+ * Apply-from planner chains them: each regimen step runs until the next
+ * one starts, and the last stays open. So a later Apply-from change, or a
+ * first regimen that had not started yet, comes back as it was.
  */
 export async function cancelAsNeededSwitch(prescriptionId: string): Promise<ServiceResult<void>> {
   try {
     const todayKey = toLocalDateKey();
     await syncedWrite(["medicationPhases", "phaseSchedules"], async (w) => {
       const phase = (await db.medicationPhases.where("prescriptionId").equals(prescriptionId).toArray())
-        .find((p) => isLive(p) && p.type === "maintenance" && p.status === "active" && p.endDate !== undefined);
-      if (!phase || phase.endDate === undefined) throw new Error("No switch to as needed is pending");
-      const boundary = toLocalDateKey(new Date(phase.endDate));
+        .find((p) => isLive(p) && p.type === "maintenance" && p.status === "active");
+      if (!phase) throw new Error("No switch to as needed is pending");
+      const rows = (await db.phaseSchedules.where("phaseId").equals(phase.id).toArray()).filter(isLive);
+      const boundary = switchDayOf(rows);
+      if (boundary === undefined) throw new Error("No switch to as needed is pending");
       if (boundary <= todayKey) throw new Error("The switch has already happened");
 
-      for (const s of await db.phaseSchedules.where("phaseId").equals(phase.id).toArray()) {
-        if (isLive(s) && s.effectiveTo === boundary) {
-          await w.patch("phaseSchedules", s.id, { effectiveTo: undefined });
-        }
+      const closed = rows.filter((r) => r.effectiveTo === boundary);
+      const starts = [...new Set(closed.map((r) => r.effectiveFrom ?? ""))].sort();
+      for (const r of closed) {
+        const next = starts[starts.indexOf(r.effectiveFrom ?? "") + 1];
+        await w.patch("phaseSchedules", r.id, { effectiveTo: next });
       }
       await w.patch("medicationPhases", phase.id, { endDate: undefined });
       await w.audit("phase_activated", {

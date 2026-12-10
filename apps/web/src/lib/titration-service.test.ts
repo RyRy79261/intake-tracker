@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { db } from "@/lib/db";
 import {
   createTitrationPlan,
@@ -511,6 +511,31 @@ describe("completeTitrationPlan — medicine started inside the plan", () => {
     expect(slots).toHaveLength(1);
     expect(slots[0]!.phase.type).toBe("maintenance");
     expect(slots[0]!.status).toBe("taken");
+  });
+
+  it("still shows one settled dose for the completion day once it is history", async () => {
+    const rxId = await seedPrescription();
+    const plan = await createTitrationPlan(singleEntryPlan(rxId, 10, { startImmediately: true }, "00:01"));
+    if (!plan.success) throw new Error("setup");
+    const [titPhase] = await getPhasesForTitrationPlan(plan.data.id);
+    const [titSched] = await db.phaseSchedules.where("phaseId").equals(titPhase!.id).toArray();
+    await db.doseLogs.add(makeDoseLog(rxId, titPhase!.id, titSched!.id, {
+      scheduledDate: TODAY,
+      scheduledTime: "00:01",
+      status: "taken",
+      actionTimestamp: Date.now(),
+    }));
+    await completeTitrationPlan(plan.data.id);
+
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(Date.now() + 86_400_000);
+      const slots = (await getDailyDoseSchedule(TODAY, getDeviceTimezone()))
+        .filter((s) => s.prescriptionId === rxId);
+      expect(slots.map((s) => s.status)).toEqual(["taken"]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("doses a medicine added for the plan in its box's unit", async () => {

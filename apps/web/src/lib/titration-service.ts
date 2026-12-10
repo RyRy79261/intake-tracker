@@ -461,6 +461,9 @@ export async function updateTitrationPlan(
             if (entry.foodInstruction !== undefined && entry.foodInstruction !== existing.foodInstruction) {
               changes.foodInstruction = entry.foodInstruction;
             }
+            if (entry.foodNote !== undefined && entry.foodNote !== existing.foodNote) {
+              changes.foodNote = entry.foodNote;
+            }
             if (
               existing.status === "pending" &&
               input.recommendedStartDate !== undefined &&
@@ -671,10 +674,19 @@ export async function completeTitrationPlan(
           }
 
           if (maintenancePhase.status !== "active") {
-            await w.patch("medicationPhases", maintenancePhase.id, { status: "active" });
+            // An old endDate would read as already ended.
+            await w.patch("medicationPhases", maintenancePhase.id, { status: "active", endDate: undefined });
           }
         }
 
+        // From today the promoted copies (and today's logs moved onto them)
+        // carry the doses. Close the plan's rows at today, so a later read
+        // of today as a past day does not also list them, now with no log.
+        for (const s of await liveSchedulesForPhaseInsideTx(titPhase.id)) {
+          if (!s.effectiveTo || s.effectiveTo > todayKey) {
+            await w.patch("phaseSchedules", s.id, { effectiveTo: todayKey });
+          }
+        }
         await w.patch("medicationPhases", titPhase.id, { status: "completed", endDate: now });
       }
 

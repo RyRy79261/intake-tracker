@@ -42,25 +42,55 @@ export function getPendingTitrationPhase(
   );
 }
 
+/** The window fields of a schedule row the switch rules read. */
+export interface SwitchRowLike {
+  enabled: boolean;
+  effectiveFrom?: string | null | undefined;
+  effectiveTo?: string | null | undefined;
+}
+
 /**
- * Whether a maintenance phase still sets doses on `todayKey`: active, and not
- * past an end date ("Switch to as needed" from a later day sets one).
+ * The day a "Switch to as needed" takes effect, read from the phase's live
+ * rows: every enabled row is closed (`effectiveTo`), so no regimen runs on
+ * after the last close. A regular "Apply from" chain always ends in an open
+ * row, so it never reads as a switch. `undefined` when a row is open or
+ * there are no rows. The phase's `endDate` is NOT used: a maintenance phase
+ * re-activated after a titration keeps an old one.
+ */
+export function asNeededSwitchDay(rows: readonly SwitchRowLike[]): string | undefined {
+  const enabled = rows.filter((r) => r.enabled);
+  if (enabled.length === 0) return undefined;
+  let last: string | undefined;
+  for (const r of enabled) {
+    if (!r.effectiveTo) return undefined;
+    if (last === undefined || r.effectiveTo > last) last = r.effectiveTo;
+  }
+  return last;
+}
+
+/**
+ * Whether a maintenance phase still sets doses on `todayKey`: active, and
+ * not past a switch to as needed. `rows` are the phase's live rows, closed
+ * ones included.
  */
 export function isRunningMaintenance(
-  phase: Pick<MedicationPhase, "type" | "status" | "endDate">,
+  phase: Pick<MedicationPhase, "type" | "status">,
+  rows: readonly SwitchRowLike[],
   todayKey: string,
 ): boolean {
   if (phase.type !== "maintenance" || phase.status !== "active") return false;
-  return phase.endDate === undefined || toLocalDateKey(new Date(phase.endDate)) > todayKey;
+  const day = asNeededSwitchDay(rows);
+  return day === undefined || day > todayKey;
 }
 
-/** The day a running maintenance phase is set to switch to as needed, if any. */
+/** The later day a running maintenance phase switches to as needed, if any. */
 export function asNeededFrom(
-  phase: Pick<MedicationPhase, "type" | "status" | "endDate"> | undefined,
+  phase: Pick<MedicationPhase, "type" | "status"> | undefined,
+  rows: readonly SwitchRowLike[],
   todayKey: string,
 ): string | undefined {
-  if (!phase || !isRunningMaintenance(phase, todayKey) || phase.endDate === undefined) return undefined;
-  return toLocalDateKey(new Date(phase.endDate));
+  if (!phase || !isRunningMaintenance(phase, rows, todayKey)) return undefined;
+  return asNeededSwitchDay(rows);
 }
 
 /**
@@ -398,10 +428,14 @@ export function medsCount(n: number): string {
  * prescription with a later "Apply from" change is not reported as unstarted.
  */
 export function regimenStartsOn(
-  schedules: readonly { enabled: boolean; effectiveFrom?: string | null }[],
+  schedules: readonly { enabled: boolean; effectiveFrom?: string | null; effectiveTo?: string | null }[],
   todayKey: string,
 ): string | undefined {
-  const enabled = schedules.filter((s) => s.enabled);
+  // Rows whose window is empty (a switch closed them before they started)
+  // never apply.
+  const enabled = schedules.filter(
+    (s) => s.enabled && !(s.effectiveFrom && s.effectiveTo && s.effectiveTo <= s.effectiveFrom),
+  );
   if (enabled.length === 0) return undefined;
   let first: string | undefined;
   for (const s of enabled) {

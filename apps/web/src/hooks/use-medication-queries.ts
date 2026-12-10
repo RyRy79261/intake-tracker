@@ -23,6 +23,7 @@ import {
   deleteSchedule,
   getSchedulesForPhase,
   getLatestSchedulesForPhase,
+  getLiveSchedulesForPhase,
   getPendingScheduleChange,
 } from "@/lib/medication-schedule-service";
 export type { ScheduleChangeOutcome, PendingScheduleChange } from "@/lib/medication-schedule-service";
@@ -238,9 +239,23 @@ export function useAllInventoryItems() {
 }
 
 /** The phase's schedules in effect today. */
-export function useSchedulesForPhase(phaseId: string | undefined) {
+/**
+ * The phase's rows in effect on `dateKey` (default today). Pass a ticking
+ * day key (useTodayKey) where a view stays open across midnight, so the
+ * query re-runs on the new day.
+ */
+export function useSchedulesForPhase(phaseId: string | undefined, dateKey?: string) {
   return useLiveQuery(
-    () => phaseId ? getSchedulesForPhase(phaseId) : [],
+    () => phaseId ? getSchedulesForPhase(phaseId, ...(dateKey ? [dateKey] : [])) : [],
+    [phaseId, dateKey],
+    []
+  );
+}
+
+/** Every live row of the phase, closed and later ones included. */
+export function useLiveSchedulesForPhase(phaseId: string | undefined) {
+  return useLiveQuery(
+    () => phaseId ? getLiveSchedulesForPhase(phaseId) : [],
     [phaseId],
     []
   );

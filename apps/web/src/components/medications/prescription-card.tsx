@@ -28,13 +28,14 @@ import {
   useDailyDoseSchedule,
   useLogPrnDose,
   useSchedulesForPhase,
-  useLatestSchedulesForPhase,
+  useLiveSchedulesForPhase,
   usePrnDoseLogs,
   useUndoPrnDose,
 } from "@/hooks/use-medication-queries";
 import { computeRefillStatus } from "@/lib/refill-status";
 import { selectEffectivePhase } from "@intake/core/effective-phase";
 import { isOpenDoseStatus } from "@intake/core/dose-rules";
+import { scheduleInEffectOn } from "@intake/core/schedule-window";
 import { useTodayKey } from "@/hooks/use-today-key";
 import { useToast } from "@intake/ui/use-toast";
 import { cn } from "@/lib/utils";
@@ -130,12 +131,13 @@ export function PrescriptionCard({ prescription, expanded: controlledExpanded, o
   // without this a scheduled prescription would briefly look as-needed and a
   // fast click could log a PRN dose against the wrong regimen.
   // A maintenance phase that was switched to as needed (completed, or past
-  // its end date) no longer sets doses either.
+  // the day its rows were closed) no longer sets doses either.
+  const liveRows = useLiveSchedulesForPhase(effectivePhase?.id);
   const isAsNeeded = phasesLoaded && (
     !effectivePhase ||
     (effectivePhase.type === "maintenance" &&
       effectivePhase.status !== "pending" &&
-      !isRunningMaintenance(effectivePhase, todayDateStr))
+      !isRunningMaintenance(effectivePhase, liveRows, todayDateStr))
   );
 
   const brandStrength = activeInventory
@@ -181,11 +183,15 @@ export function PrescriptionCard({ prescription, expanded: controlledExpanded, o
   // says when it begins rather than "No doses today".
   // Only when no row is in effect today: a regimen already running with a
   // later "Apply from" change (its old rows still apply) has begun.
-  const latestSchedules = useLatestSchedulesForPhase(effectivePhase?.id);
-  const schedulesInEffect = useSchedulesForPhase(effectivePhase?.id);
+  // Read from every live row: a later Apply-from change closes the first
+  // regimen's rows, which still start it.
+  const schedulesInEffect = useSchedulesForPhase(effectivePhase?.id, todayDateStr);
   const startsOn = effectivePhase && schedulesInEffect.length === 0
-    ? regimenStartsOn(latestSchedules, todayDateStr)
+    ? regimenStartsOn(liveRows, todayDateStr)
     : undefined;
+  const startingRows = startsOn
+    ? liveRows.filter((r) => scheduleInEffectOn(r, startsOn))
+    : [];
 
   let nextDoseLabel: string;
   let nextDue = false;
@@ -207,7 +213,7 @@ export function PrescriptionCard({ prescription, expanded: controlledExpanded, o
   // Shared with the inventory drawer and the refill notifier (pill OR days
   // threshold, over the phase that drives today's doses).
   const refillPhase = selectEffectivePhase(phases);
-  const refillSchedules = useSchedulesForPhase(refillPhase?.id);
+  const refillSchedules = useSchedulesForPhase(refillPhase?.id, todayDateStr);
   const refill = activeInventory
     ? computeRefillStatus(activeInventory, refillPhase, refillSchedules)
     : null;
@@ -221,7 +227,7 @@ export function PrescriptionCard({ prescription, expanded: controlledExpanded, o
   // no dose (or while today's slots load) the phase's own schedule, so "—"
   // only ever means no schedule is set up.
   // A regimen that starts later has no row in effect today: show its dose.
-  const firstSchedule = (startsOn ? latestSchedules : refillSchedules)
+  const firstSchedule = (startsOn ? startingRows : refillSchedules)
     .filter((s) => s.enabled)
     .sort((a, b) => a.time.localeCompare(b.time))[0];
   const dosageChip =

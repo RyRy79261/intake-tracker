@@ -19,6 +19,7 @@ import {
   useStartNewPhase,
   useSwitchToAsNeeded,
   useCancelAsNeededSwitch,
+  useLiveSchedulesForPhase,
   useInventoryForPrescription,
   useUpdateInventoryItem,
   useAdjustStock,
@@ -209,11 +210,14 @@ function ScheduleTab({ prescription }: { prescription: Prescription }) {
   const lastMaintenance = getMaintenancePhase(phases);
   // Only a running one is edited in place. Once switched to as needed, a
   // saved schedule starts a new phase ("Put back on a schedule").
+  const lastMaintenanceRows = useLiveSchedulesForPhase(lastMaintenance?.id);
   const maintenancePhase =
-    lastMaintenance && isRunningMaintenance(lastMaintenance, todayKey) ? lastMaintenance : undefined;
+    lastMaintenance && isRunningMaintenance(lastMaintenance, lastMaintenanceRows, todayKey)
+      ? lastMaintenance
+      : undefined;
   const activeTitration = getActiveTitrationPhase(phases);
   const pendingTitration = getPendingTitrationPhase(phases);
-  const switchingOn = asNeededFrom(maintenancePhase, todayKey);
+  const switchingOn = asNeededFrom(maintenancePhase, lastMaintenanceRows, todayKey);
   // The newest regimen, also a change that starts later: edits build on it.
   const dbSchedules = useLatestSchedulesForPhase(maintenancePhase?.id);
   const pendingChange = usePendingScheduleChange(maintenancePhase?.id);

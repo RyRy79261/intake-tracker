@@ -392,15 +392,23 @@ describe("regimenStartsOn", () => {
 
 describe("isRunningMaintenance / asNeededFrom", () => {
   const today = "2026-12-10";
-  const at = (key: string) => new Date(`${key}T00:00:00`).getTime();
-  it("is running while active with no end date or a later one", () => {
-    expect(isRunningMaintenance({ type: "maintenance", status: "active" }, today)).toBe(true);
-    expect(isRunningMaintenance({ type: "maintenance", status: "active", endDate: at("2026-12-12") }, today)).toBe(true);
-    expect(asNeededFrom({ type: "maintenance", status: "active", endDate: at("2026-12-12") }, today)).toBe("2026-12-12");
+  const m = { type: "maintenance" as const, status: "active" as const };
+  it("runs while a row is open, whatever the phase's endDate says", () => {
+    expect(isRunningMaintenance(m, [{ enabled: true }], today)).toBe(true);
+    // An Apply-from chain: closed old row, open new row.
+    expect(isRunningMaintenance(m, [
+      { enabled: true, effectiveTo: "2026-12-12" },
+      { enabled: true, effectiveFrom: "2026-12-12" },
+    ], today)).toBe(true);
+    expect(asNeededFrom(m, [{ enabled: true }], today)).toBeUndefined();
   });
-  it("stops on its end date or once completed", () => {
-    expect(isRunningMaintenance({ type: "maintenance", status: "active", endDate: at(today) }, today)).toBe(false);
-    expect(isRunningMaintenance({ type: "maintenance", status: "completed" }, today)).toBe(false);
-    expect(asNeededFrom({ type: "maintenance", status: "completed" }, today)).toBeUndefined();
+  it("reads a switch from every row being closed", () => {
+    const rows = [{ enabled: true, effectiveTo: "2026-12-14" }];
+    expect(isRunningMaintenance(m, rows, today)).toBe(true);
+    expect(asNeededFrom(m, rows, today)).toBe("2026-12-14");
+    expect(isRunningMaintenance(m, rows, "2026-12-14")).toBe(false);
+  });
+  it("is not running once completed", () => {
+    expect(isRunningMaintenance({ type: "maintenance", status: "completed" }, [{ enabled: true }], today)).toBe(false);
   });
 });

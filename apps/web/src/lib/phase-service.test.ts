@@ -509,12 +509,47 @@ describe("switchToAsNeeded", () => {
     expect((await db.phaseSchedules.get(sched.id))!.effectiveTo).toBe(from);
   });
 
-  it("drops an Apply-from change that would only start after the switch", async () => {
-    const { rx, phase } = await seedScheduled();
-    const later = makePhaseSchedule(phase.id, { dosage: 20, effectiveFrom: dayKey(6) });
+  it("parks an Apply-from change past the switch, and a cancel brings the chain back", async () => {
+    const { rx, sched } = await seedScheduled();
+    // An Apply-from chain: the first row runs until day 6, a 20mg row from then.
+    await db.phaseSchedules.update(sched.id, { effectiveTo: dayKey(6) });
+    const later = makePhaseSchedule(sched.phaseId, { dosage: 20, effectiveFrom: dayKey(6) });
     await db.phaseSchedules.add(later);
+
     await switchToAsNeeded(rx.id, dayKey(3));
-    expect((await db.phaseSchedules.get(later.id))!.deletedAt).not.toBeNull();
+    expect((await db.phaseSchedules.get(sched.id))!.effectiveTo).toBe(dayKey(3));
+    // Empty window: never applies, still live for a cancel.
+    const parked = (await db.phaseSchedules.get(later.id))!;
+    expect(parked.deletedAt).toBeNull();
+    expect(parked.effectiveTo).toBe(dayKey(3));
+
+    expect((await cancelAsNeededSwitch(rx.id)).success).toBe(true);
+    expect((await db.phaseSchedules.get(sched.id))!.effectiveTo).toBe(dayKey(6));
+    expect((await db.phaseSchedules.get(later.id))!.effectiveTo).toBeUndefined();
+  });
+
+  it("a cancel restores a first regimen that had not started yet", async () => {
+    const { rx, sched } = await seedScheduled();
+    await db.phaseSchedules.update(sched.id, { effectiveFrom: dayKey(10) });
+    await switchToAsNeeded(rx.id, dayKey(5));
+    expect((await cancelAsNeededSwitch(rx.id)).success).toBe(true);
+    const row = (await db.phaseSchedules.get(sched.id))!;
+    expect(row.effectiveFrom).toBe(dayKey(10));
+    expect(row.effectiveTo).toBeUndefined();
+  });
+
+  it("ignores an old endDate on a running phase (re-activated after a titration)", async () => {
+    const { rx, phase, sched } = await seedScheduled();
+    await db.medicationPhases.update(phase.id, { endDate: Date.now() - 30 * 86_400_000 });
+
+    const edited = await updatePhase({
+      id: phase.id,
+      schedules: [{ id: sched.id, time: "20:30", daysOfWeek: [0, 1, 2, 3, 4, 5, 6], dosage: 20 }],
+      applyFrom: dayKey(2),
+    });
+    expect(edited.success).toBe(true);
+    // No switch is pending, so there is nothing to cancel.
+    expect((await cancelAsNeededSwitch(rx.id)).success).toBe(false);
   });
 
   it("refuses while a titration plan holds the medicine", async () => {
