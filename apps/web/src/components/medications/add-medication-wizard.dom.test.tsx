@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { useState } from "react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -322,6 +323,32 @@ describe("AddMedicationWizard", () => {
     await new Promise((r) => setTimeout(r, 200));
     expect(await db.inventoryItems.count()).toBe(0);
     expect(onCreated).not.toHaveBeenCalled();
+  }, WALK_TIMEOUT);
+
+  it("a wizard reopened within the close animation keeps what is typed after", async () => {
+    const user = userEvent.setup();
+    function Harness() {
+      const [open, setOpen] = useState(true);
+      return (
+        <>
+          <button type="button" onClick={() => setOpen(true)}>reopen</button>
+          <AddMedicationWizard open={open} onOpenChange={setOpen} />
+        </>
+      );
+    }
+    await renderWithFixtures(<Harness />);
+
+    await user.type(screen.getByPlaceholderText(/e\.g\. Aviolix/i), "Old");
+    await user.click(screen.getByRole("button", { name: "Cancel and close" }));
+    // Reopen before the 300 ms reset fires.
+    await user.click(screen.getByRole("button", { name: "reopen", hidden: true }));
+    const brand = await screen.findByPlaceholderText(/e\.g\. Aviolix/i);
+    expect(brand).toHaveValue("");
+    await user.type(brand, "New");
+
+    // Past the old timer: the new input is still there.
+    await new Promise((r) => setTimeout(r, 400));
+    expect(screen.getByPlaceholderText(/e\.g\. Aviolix/i)).toHaveValue("New");
   }, WALK_TIMEOUT);
 
   it("converts a new brand's strength into the prescription's unit", async () => {
