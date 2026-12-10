@@ -447,6 +447,10 @@ export function TitrationDrawer({
       open={newMedEntryIdx !== null}
       onOpenChange={(o) => { if (!o) setNewMedEntryIdx(null); }}
       forTitration
+      excludePrescriptionIds={entries
+        .filter((_, i) => i !== newMedEntryIdx)
+        .map((e) => e.prescriptionId)
+        .filter(Boolean)}
       onCreated={(rxId, { foodInstruction, foodNote }) => {
         const idx = newMedEntryIdx;
         setNewMedEntryIdx(null);

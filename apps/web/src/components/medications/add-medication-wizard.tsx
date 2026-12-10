@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useCallback, useRef } from "react";
+import { useState, useCallback, useRef, useEffect } from "react";
 import {
   Drawer,
   DrawerContent,
@@ -88,6 +88,11 @@ interface AddMedicationWizardProps {
    */
   forTitration?: boolean;
   /**
+   * Prescriptions the save must not stock or return (a plan's other
+   * entries hold them). Refused before anything is written.
+   */
+  excludePrescriptionIds?: readonly string[];
+  /**
    * Called with the prescription the save created or stocked, and the food
    * instruction entered (a plan's phase carries it, as there is no other).
    * Not called for a save that finishes after this wizard was closed.
@@ -117,7 +122,7 @@ const emptyCompounds = (): CompoundStrength[] => [
   { name: "", strength: 0 },
 ];
 
-export function AddMedicationWizard({ open, onOpenChange, forTitration = false, onCreated }: AddMedicationWizardProps) {
+export function AddMedicationWizard({ open, onOpenChange, forTitration = false, excludePrescriptionIds, onCreated }: AddMedicationWizardProps) {
   const { toast } = useToast();
   const [step, setStep] = useState<WizardStep>("search");
   const showAi = useAuthGate();
@@ -182,19 +187,34 @@ export function AddMedicationWizard({ open, onOpenChange, forTitration = false, 
   // Bumped on every close: a save that finishes after it belongs to a wizard
   // session that is over, and must not close or fill in a newer one.
   const sessionRef = useRef(0);
+  // The form is cleared after the close animation. A wizard reopened before
+  // then clears it at once instead, so the timer never wipes a new session.
+  const resetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const resetAll = useCallback(() => {
+    resetForm();
+    setStep("search");
+    setConflictCheckState("idle");
+    resetConflicts();
+    setDuplicate(null);
+    setDuplicateChoice(null);
+  }, [resetForm, resetConflicts]);
   const handleClose = useCallback(() => {
     sessionRef.current += 1;
     onOpenChange(false);
     lookup.clear();
-    setTimeout(() => {
-      resetForm();
-      setStep("search");
-      setConflictCheckState("idle");
-      resetConflicts();
-      setDuplicate(null);
-      setDuplicateChoice(null);
+    if (resetTimerRef.current) clearTimeout(resetTimerRef.current);
+    resetTimerRef.current = setTimeout(() => {
+      resetTimerRef.current = null;
+      resetAll();
     }, 300);
-  }, [onOpenChange, resetForm, resetConflicts, lookup]);
+  }, [onOpenChange, resetAll, lookup]);
+  useEffect(() => {
+    if (open && resetTimerRef.current) {
+      clearTimeout(resetTimerRef.current);
+      resetTimerRef.current = null;
+      resetAll();
+    }
+  }, [open, resetAll]);
 
   // Adding a brand to an existing prescription is the prototype's add-brand
   // host: brand, strength and appearance only.
@@ -272,6 +292,15 @@ export function AddMedicationWizard({ open, onOpenChange, forTitration = false, 
     const targetPrescriptionId =
       choice === "addToExisting" && duplicate ? duplicate.id : formState.selectedPrescriptionId;
     const addingToExisting = targetPrescriptionId !== "new";
+
+    if (addingToExisting && excludePrescriptionIds?.includes(targetPrescriptionId)) {
+      toast({
+        title: "Already in this plan",
+        description: "That medication has its own entry. Change the doses there.",
+        variant: "destructive",
+      });
+      return;
+    }
 
     // A box added to an existing prescription, or a knowing second
     // prescription for the same drug, is a replacement: ask for the pills on

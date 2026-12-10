@@ -293,6 +293,37 @@ describe("AddMedicationWizard", () => {
     });
   }, WALK_TIMEOUT);
 
+  it("for a titration plan, refuses to stock a prescription another entry holds", async () => {
+    const user = userEvent.setup();
+    const onCreated = vi.fn();
+    const existing = makePrescription({ genericName: "Ezetimibe" });
+    await renderWithFixtures(
+      <AddMedicationWizard
+        open
+        onOpenChange={() => {}}
+        forTitration
+        excludePrescriptionIds={[existing.id]}
+        onCreated={onCreated}
+      />,
+      { seed: { prescriptions: [existing] } },
+    );
+
+    await user.type(screen.getByPlaceholderText(/e\.g\. Aviolix/i), "Ezetimibe");
+    await user.type(screen.getByPlaceholderText(/e\.g\. 75mg/i), "10mg");
+    await next(user, "Pill Appearance");
+    await next(user, "Indication & Notes");
+    await next(user, "Dosage");
+    await next(user, "Inventory");
+    await user.type(screen.getByPlaceholderText("e.g. 36"), "10");
+    await user.click(await screen.findByRole("button", { name: /save medication/i }));
+    await user.click(await screen.findByRole("button", { name: /add to existing/i }));
+
+    // Refused before anything is written (the toast is not rendered here).
+    await new Promise((r) => setTimeout(r, 200));
+    expect(await db.inventoryItems.count()).toBe(0);
+    expect(onCreated).not.toHaveBeenCalled();
+  }, WALK_TIMEOUT);
+
   it("converts a new brand's strength into the prescription's unit", async () => {
     const user = userEvent.setup();
     const rx = makePrescription({ genericName: "Levothyroxine" });
