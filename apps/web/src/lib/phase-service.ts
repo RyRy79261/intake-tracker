@@ -473,7 +473,7 @@ async function switchRecord(
 /**
  * Undo a "Switch to as needed" that has not happened yet. Each row the
  * switch closed gets back the end it had before (from the switch's record);
- * without a record, the rows it closed reopen.
+ * without a record it is refused.
  */
 export async function cancelAsNeededSwitch(prescriptionId: string): Promise<ServiceResult<void>> {
   try {
@@ -486,13 +486,18 @@ export async function cancelAsNeededSwitch(prescriptionId: string): Promise<Serv
     if (boundary === undefined) throw new Error("No switch to as needed is pending");
     if (boundary <= todayKey) throw new Error("The switch has already happened");
     const record = await switchRecord(phase.id, boundary);
+    // Without the record, which rows ended there anyway is unknown: reopening
+    // them all could add doses, so refuse rather than guess.
+    if (!record) {
+      throw new Error("This switch's details have not synced to this device yet. Try again once it has.");
+    }
 
     await syncedWrite(["medicationPhases", "phaseSchedules"], async (w) => {
       const rows = (await db.phaseSchedules.where("phaseId").equals(phase.id).toArray()).filter(isLive);
       for (const r of rows) {
         if (r.effectiveTo !== boundary) continue;
-        if (record && !record.has(r.id)) continue; // already ended there before the switch
-        await w.patch("phaseSchedules", r.id, { effectiveTo: record ? record.get(r.id) : undefined });
+        if (!record.has(r.id)) continue; // already ended there before the switch
+        await w.patch("phaseSchedules", r.id, { effectiveTo: record.get(r.id) });
       }
       await w.patch("medicationPhases", phase.id, { endDate: undefined });
       await w.audit("phase_activated", {

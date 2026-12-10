@@ -539,6 +539,29 @@ describe("switchToAsNeeded", () => {
     expect((await db.phaseSchedules.get(added.id))!.effectiveTo).toBeUndefined();
   });
 
+  it("refuses a cancel without the switch's record, leaving every row as it is", async () => {
+    const { rx, sched } = await seedScheduled();
+    // A row that already ended on the switch day before the switch.
+    const ended = makePhaseSchedule(sched.phaseId, { time: "08:00", effectiveTo: dayKey(5) });
+    await db.phaseSchedules.add(ended);
+    await switchToAsNeeded(rx.id, dayKey(5));
+    await db.auditLogs.clear(); // as on a device the record has not synced to
+    const result = await cancelAsNeededSwitch(rx.id);
+    expect(result.success).toBe(false);
+    expect((await db.phaseSchedules.get(sched.id))!.effectiveTo).toBe(dayKey(5));
+    expect((await db.phaseSchedules.get(ended.id))!.effectiveTo).toBe(dayKey(5));
+  });
+
+  it("a cancel leaves a row that already ended on the switch day ended", async () => {
+    const { rx, sched } = await seedScheduled();
+    const ended = makePhaseSchedule(sched.phaseId, { time: "08:00", effectiveTo: dayKey(5) });
+    await db.phaseSchedules.add(ended);
+    await switchToAsNeeded(rx.id, dayKey(5));
+    expect((await cancelAsNeededSwitch(rx.id)).success).toBe(true);
+    expect((await db.phaseSchedules.get(sched.id))!.effectiveTo).toBeUndefined();
+    expect((await db.phaseSchedules.get(ended.id))!.effectiveTo).toBe(dayKey(5));
+  });
+
   it("a cancel restores a first regimen that had not started yet", async () => {
     const { rx, sched } = await seedScheduled();
     await db.phaseSchedules.update(sched.id, { effectiveFrom: dayKey(10) });
