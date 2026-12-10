@@ -240,14 +240,15 @@ export function useAllInventoryItems() {
 
 /** The phase's schedules in effect today. */
 /**
- * The phase's rows in effect on `dateKey` (default today). Pass a ticking
- * day key (useTodayKey) where a view stays open across midnight, so the
- * query re-runs on the new day.
+ * The phase's rows in effect on `dateKey`, default today. Today is a ticking
+ * day key, so a view left open across midnight re-runs the query.
  */
 export function useSchedulesForPhase(phaseId: string | undefined, dateKey?: string) {
+  const todayKey = useTodayKey();
+  const day = dateKey ?? todayKey;
   return useLiveQuery(
-    () => phaseId ? getSchedulesForPhase(phaseId, ...(dateKey ? [dateKey] : [])) : [],
-    [phaseId, dateKey],
+    () => phaseId ? getSchedulesForPhase(phaseId, day) : [],
+    [phaseId, day],
     []
   );
 }

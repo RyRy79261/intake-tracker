@@ -281,3 +281,26 @@ describe("mutation hooks", () => {
     expect(txs.find((t) => t.id !== initial.id)!.amount).toBe(12);
   });
 });
+
+describe("useSchedulesForPhase day rollover", () => {
+  it("re-runs at midnight, so a row that starts tomorrow appears without a remount", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval", "setTimeout", "clearTimeout"] });
+    try {
+      vi.setSystemTime(new Date("2026-12-10T23:59:00"));
+      const rx = makePrescription();
+      const phase = makeMedicationPhase(rx.id);
+      await db.prescriptions.add(rx);
+      await db.medicationPhases.add(phase);
+      await db.phaseSchedules.add(makePhaseSchedule(phase.id, { effectiveFrom: "2026-12-11" }));
+
+      const { result } = renderHook(() => useSchedulesForPhase(phase.id), { wrapper });
+      await vi.waitFor(() => expect(result.current).toEqual([]));
+
+      vi.setSystemTime(new Date("2026-12-11T00:01:00"));
+      await vi.advanceTimersByTimeAsync(61_000);
+      await vi.waitFor(() => expect(result.current).toHaveLength(1));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
