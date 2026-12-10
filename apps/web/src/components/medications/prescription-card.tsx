@@ -220,7 +220,8 @@ export function PrescriptionCard({ prescription, expanded: controlledExpanded, o
   // plain summed mg otherwise. Today's slot when there is one; on a day with
   // no dose (or while today's slots load) the phase's own schedule, so "—"
   // only ever means no schedule is set up.
-  const firstSchedule = refillSchedules
+  // A regimen that starts later has no row in effect today: show its dose.
+  const firstSchedule = (startsOn ? latestSchedules : refillSchedules)
     .filter((s) => s.enabled)
     .sort((a, b) => a.time.localeCompare(b.time))[0];
   const dosageChip =
