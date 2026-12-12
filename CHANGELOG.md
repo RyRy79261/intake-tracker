@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.52.0](https://github.com/RyRy79261/intake-tracker/compare/v1.51.0...v1.52.0) (2026-12-12)
+
+
+### Features
+
+* **medications:** start dates, new meds in titration plans, switch to as needed ([#499](https://github.com/RyRy79261/intake-tracker/issues/499)) ([43298f4](https://github.com/RyRy79261/intake-tracker/commit/43298f445c1232c1fef0c50a3949819ddad0cc9c))
+
 ## [1.51.0](https://github.com/RyRy79261/intake-tracker/compare/v1.50.0...v1.51.0) (2026-11-25)
 
 
