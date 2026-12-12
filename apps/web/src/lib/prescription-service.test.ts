@@ -9,6 +9,7 @@ import {
 } from "@/lib/prescription-service";
 import { getActivePhaseForPrescription } from "@/lib/phase-service";
 import { getDailyDoseSchedule } from "@/lib/dose-schedule-service";
+import { toLocalDateKey } from "@/lib/date-utils";
 import {
   makePrescription,
   makeMedicationPhase,
@@ -245,5 +246,38 @@ describe("prescription reads", () => {
 
     expect((await getActivePrescriptions()).map((p) => p.id)).toEqual([live.id]);
     expect((await getInactivePrescriptions()).map((p) => p.id)).toEqual([paused.id]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// addPrescription — start date
+// ---------------------------------------------------------------------------
+
+describe("addPrescription — startsOn", () => {
+  function dayKey(offsetDays: number): string {
+    const d = new Date();
+    d.setDate(d.getDate() + offsetDays);
+    return toLocalDateKey(d);
+  }
+
+  it("writes a later start date as effectiveFrom, so no dose is due before it", async () => {
+    const startsOn = dayKey(5);
+    const result = await addPrescription(makeInput({ startsOn }));
+    if (!result.success) throw new Error("setup");
+
+    expect(result.data.schedules.every((s) => s.effectiveFrom === startsOn)).toBe(true);
+    expect(toLocalDateKey(new Date(result.data.phase!.startDate))).toBe(startsOn);
+
+    const rxId = result.data.prescription.id;
+    const today = (await getDailyDoseSchedule(dayKey(0))).filter((s) => s.prescriptionId === rxId);
+    expect(today).toHaveLength(0);
+    const onStart = (await getDailyDoseSchedule(startsOn)).filter((s) => s.prescriptionId === rxId);
+    expect(onStart.map((s) => s.dosageMg)).toEqual([50]);
+  });
+
+  it("starts at once when startsOn is today", async () => {
+    const result = await addPrescription(makeInput({ startsOn: dayKey(0) }));
+    if (!result.success) throw new Error("setup");
+    expect(result.data.schedules.every((s) => s.effectiveFrom === undefined)).toBe(true);
   });
 });

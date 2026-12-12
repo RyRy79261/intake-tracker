@@ -13,6 +13,7 @@ vi.mock("@/hooks/use-medication-queries", () => ({
   useNewestPendingChangeDay: vi.fn(() => undefined),
   usePhasesForPrescription: vi.fn(() => []),
   useSchedulesForPhase: vi.fn(() => []),
+  useInventoryForPrescription: vi.fn(() => []),
 }));
 
 import { CurrentRegimenLoader } from "@/components/medications/titrations/titration-drawer";

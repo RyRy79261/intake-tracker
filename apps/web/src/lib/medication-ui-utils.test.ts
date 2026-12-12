@@ -11,6 +11,9 @@ import {
   formatSupplyRemaining,
   averageDailyDosage,
   formatTakeToastDescription,
+  regimenStartsOn,
+  isRunningMaintenance,
+  asNeededFrom,
 } from "@/lib/medication-ui-utils";
 import type { MedicationPhase } from "@/lib/db";
 import type { DoseSlot, DoseSlotStatus } from "@/lib/dose-schedule-service";
@@ -363,5 +366,49 @@ describe("computeProgress", () => {
     const result = computeProgress(slots(["taken", "skipped"]));
     expect(result.pct).toBe(100);
     expect(result.allDone).toBe(true);
+  });
+});
+
+describe("regimenStartsOn", () => {
+  const today = "2026-12-10";
+  it("returns the earliest start when no enabled row has begun", () => {
+    expect(regimenStartsOn([
+      { enabled: true, effectiveFrom: "2026-12-16" },
+      { enabled: true, effectiveFrom: "2026-12-15" },
+    ], today)).toBe("2026-12-15");
+  });
+  it("is undefined once any row is in effect", () => {
+    expect(regimenStartsOn([
+      { enabled: true },
+      { enabled: true, effectiveFrom: "2026-12-15" },
+    ], today)).toBeUndefined();
+    expect(regimenStartsOn([{ enabled: true, effectiveFrom: today }], today)).toBeUndefined();
+  });
+  it("ignores disabled rows and is undefined with none", () => {
+    expect(regimenStartsOn([], today)).toBeUndefined();
+    expect(regimenStartsOn([{ enabled: false, effectiveFrom: "2026-12-15" }], today)).toBeUndefined();
+  });
+});
+
+describe("isRunningMaintenance / asNeededFrom", () => {
+  const today = "2026-12-10";
+  const m = { type: "maintenance" as const, status: "active" as const };
+  it("runs while a row is open, whatever the phase's endDate says", () => {
+    expect(isRunningMaintenance(m, [{ enabled: true }], today)).toBe(true);
+    // An Apply-from chain: closed old row, open new row.
+    expect(isRunningMaintenance(m, [
+      { enabled: true, effectiveTo: "2026-12-12" },
+      { enabled: true, effectiveFrom: "2026-12-12" },
+    ], today)).toBe(true);
+    expect(asNeededFrom(m, [{ enabled: true }], today)).toBeUndefined();
+  });
+  it("reads a switch from every row being closed", () => {
+    const rows = [{ enabled: true, effectiveTo: "2026-12-14" }];
+    expect(isRunningMaintenance(m, rows, today)).toBe(true);
+    expect(asNeededFrom(m, rows, today)).toBe("2026-12-14");
+    expect(isRunningMaintenance(m, rows, "2026-12-14")).toBe(false);
+  });
+  it("is not running once completed", () => {
+    expect(isRunningMaintenance({ type: "maintenance", status: "completed" }, [{ enabled: true }], today)).toBe(false);
   });
 });

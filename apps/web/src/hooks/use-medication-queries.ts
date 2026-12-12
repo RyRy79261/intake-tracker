@@ -23,11 +23,13 @@ import {
   deleteSchedule,
   getSchedulesForPhase,
   getLatestSchedulesForPhase,
+  getLiveSchedulesForPhase,
   getPendingScheduleChange,
 } from "@/lib/medication-schedule-service";
 export type { ScheduleChangeOutcome, PendingScheduleChange } from "@/lib/medication-schedule-service";
 export { scheduleDoseUnit } from "@/lib/medication-schedule-service";
 import { startNewPhase, updatePhase, activatePhase, type CreatePhaseInput, type UpdatePhaseInput } from "@/lib/medication-service";
+import { switchToAsNeeded, cancelAsNeededSwitch } from "@/lib/phase-service";
 import {
   getTitrationPlans,
   getDueTitrationPlans,
@@ -237,9 +239,36 @@ export function useAllInventoryItems() {
 }
 
 /** The phase's schedules in effect today. */
-export function useSchedulesForPhase(phaseId: string | undefined) {
+/**
+ * The phase's rows in effect on `dateKey`, default today. Today is a ticking
+ * day key, so a view left open across midnight re-runs the query.
+ */
+export function useSchedulesForPhase(phaseId: string | undefined, dateKey?: string) {
+  const todayKey = useTodayKey();
+  const day = dateKey ?? todayKey;
   return useLiveQuery(
-    () => phaseId ? getSchedulesForPhase(phaseId) : [],
+    () => phaseId ? getSchedulesForPhase(phaseId, day) : [],
+    [phaseId, day],
+    []
+  );
+}
+
+/**
+ * The phase's rows in effect on `dateKey`, or `undefined` while loading
+ * (no phase: an empty list). For views that must not read "no rows" before
+ * the query has answered.
+ */
+export function useSchedulesInEffect(phaseId: string | undefined, dateKey: string) {
+  return useLiveQuery(
+    () => phaseId ? getSchedulesForPhase(phaseId, dateKey) : [],
+    [phaseId, dateKey],
+  );
+}
+
+/** Every live row of the phase, closed and later ones included. */
+export function useLiveSchedulesForPhase(phaseId: string | undefined) {
+  return useLiveQuery(
+    () => phaseId ? getLiveSchedulesForPhase(phaseId) : [],
     [phaseId],
     []
   );
@@ -339,6 +368,19 @@ export function useDeleteSchedule() {
 export function useStartNewPhase() {
   return useMutation({
     mutationFn: async (input: CreatePhaseInput) => unwrap(await startNewPhase(input)),
+  });
+}
+
+export function useSwitchToAsNeeded() {
+  return useMutation({
+    mutationFn: async ({ prescriptionId, from }: { prescriptionId: string; from: string }) =>
+      unwrap(await switchToAsNeeded(prescriptionId, from)),
+  });
+}
+
+export function useCancelAsNeededSwitch() {
+  return useMutation({
+    mutationFn: async (prescriptionId: string) => unwrap(await cancelAsNeededSwitch(prescriptionId)),
   });
 }
 

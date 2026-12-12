@@ -17,13 +17,16 @@ import {
   usePrescriptions,
   useUpdatePhase,
   useStartNewPhase,
+  useSwitchToAsNeeded,
+  useCancelAsNeededSwitch,
+  useLiveSchedulesForPhase,
   useInventoryForPrescription,
   useUpdateInventoryItem,
   useAdjustStock,
   scheduleDoseUnit,
   type PendingScheduleChange,
 } from "@/hooks/use-medication-queries";
-import { getMaintenancePhase, getActiveTitrationPhase } from "@/lib/medication-ui-utils";
+import { getMaintenancePhase, getActiveTitrationPhase, getPendingTitrationPhase, isRunningMaintenance, asNeededFrom, formatShortDate } from "@/lib/medication-ui-utils";
 import type { Prescription, FoodInstruction, InventoryItem, PillShape, CompoundStrength, PhaseSchedule } from "@/lib/db";
 import { Plus, Clock, Edit2, Check, X, Trash2 } from "lucide-react";
 import { Spinner } from "@intake/ui/spinner";
@@ -201,8 +204,20 @@ interface SchedRow {
 
 function ScheduleTab({ prescription }: { prescription: Prescription }) {
   const phases = usePhasesForPrescription(prescription.id);
-  const maintenancePhase = getMaintenancePhase(phases);
+  const todayKey = toLocalDateKey();
+  // The newest maintenance phase, running or not: an as-needed medicine
+  // still carries the unit and food instruction it was last scheduled with.
+  const lastMaintenance = getMaintenancePhase(phases);
+  // Only a running one is edited in place. Once switched to as needed, a
+  // saved schedule starts a new phase ("Put back on a schedule").
+  const lastMaintenanceRows = useLiveSchedulesForPhase(lastMaintenance?.id);
+  const maintenancePhase =
+    lastMaintenance && isRunningMaintenance(lastMaintenance, lastMaintenanceRows, todayKey)
+      ? lastMaintenance
+      : undefined;
   const activeTitration = getActiveTitrationPhase(phases);
+  const pendingTitration = getPendingTitrationPhase(phases);
+  const switchingOn = asNeededFrom(maintenancePhase, lastMaintenanceRows, todayKey);
   // The newest regimen, also a change that starts later: edits build on it.
   const dbSchedules = useLatestSchedulesForPhase(maintenancePhase?.id);
   const pendingChange = usePendingScheduleChange(maintenancePhase?.id);
@@ -222,7 +237,6 @@ function ScheduleTab({ prescription }: { prescription: Prescription }) {
   // The rows, the unit or the date changed: only then is the schedule sent,
   // so a food-instruction save never moves a pending change.
   const [scheduleDirty, setScheduleDirty] = useState(false);
-  const todayKey = toLocalDateKey();
   // "Apply from": days before it keep the old time, dose and weekdays. With
   // a change pending, the form shows the newest one, so the date starts at
   // its day.
@@ -243,8 +257,8 @@ function ScheduleTab({ prescription }: { prescription: Prescription }) {
   useEffect(() => {
     if (dirty) return;
     setApplyFromState(defaultApplyFrom);
-    setUnit(maintenancePhase?.unit ?? "mg");
-    setFoodInstruction(maintenancePhase?.foodInstruction ?? "none");
+    setUnit((maintenancePhase ?? lastMaintenance)?.unit ?? "mg");
+    setFoodInstruction((maintenancePhase ?? lastMaintenance)?.foodInstruction ?? "none");
     setRows(
       dbSchedules.length > 0
         ? [...dbSchedules]
@@ -257,7 +271,7 @@ function ScheduleTab({ prescription }: { prescription: Prescription }) {
             }))
         : [],
     );
-  }, [maintenancePhase, dbSchedules, dirty, defaultApplyFrom]);
+  }, [maintenancePhase, lastMaintenance, dbSchedules, dirty, defaultApplyFrom]);
 
   const markScheduleDirty = () => {
     setScheduleDirty(true);
@@ -375,6 +389,15 @@ function ScheduleTab({ prescription }: { prescription: Prescription }) {
     setScheduleDirty(false);
   };
 
+  // A switch to as needed is set for a later day. The rows it closed are
+  // not editable on top of it (a change would run past the switch), so the
+  // tab offers only to cancel it.
+  if (switchingOn) {
+    return (
+      <PendingAsNeededSwitch prescriptionId={prescription.id} switchingOn={switchingOn} />
+    );
+  }
+
   return (
     <div className="flex flex-col gap-4 pb-2">
       {activeTitration && (
@@ -385,6 +408,12 @@ function ScheduleTab({ prescription }: { prescription: Prescription }) {
             schedule, which resumes when the titration ends.
           </p>
         </WarnBox>
+      )}
+
+      {!maintenancePhase && !activeTitration && (
+        <p className="border border-line bg-background p-2.5 text-[0.8125rem]">
+          Taken as needed. Add a time below to put it back on a schedule.
+        </p>
       )}
 
       <p className="text-[0.8125rem] text-muted-foreground">
@@ -514,6 +543,14 @@ function ScheduleTab({ prescription }: { prescription: Prescription }) {
         <ApplyFromField value={applyFrom} onChange={setApplyFrom} todayKey={todayKey} />
       )}
 
+      {maintenancePhase && !dirty && (
+        <SwitchToAsNeeded
+          prescriptionId={prescription.id}
+          todayKey={todayKey}
+          blockedByTitration={!!activeTitration || !!pendingTitration}
+        />
+      )}
+
       {dirty && (
         <div className="sticky bottom-0 flex gap-2 border-t border-line bg-panel pt-2.5">
           <Button
@@ -529,10 +566,118 @@ function ScheduleTab({ prescription }: { prescription: Prescription }) {
             onClick={handleSave}
             disabled={!canSave}
           >
-            {isSaving ? <Spinner /> : "Save schedule"}
+            {isSaving ? <Spinner /> : maintenancePhase ? "Save schedule" : "Put on schedule"}
           </Button>
         </div>
       )}
+    </div>
+  );
+}
+
+/** A switch to as needed set for a later day, with a way to cancel it. */
+function PendingAsNeededSwitch({ prescriptionId, switchingOn }: { prescriptionId: string; switchingOn: string }) {
+  const cancel = useCancelAsNeededSwitch();
+  const { toast } = useToast();
+  const onCancel = async () => {
+    try {
+      await cancel.mutateAsync(prescriptionId);
+      toast({ title: "Switch cancelled", description: "The schedule continues." });
+    } catch (e) {
+      toast({
+        title: "Not cancelled",
+        description: e instanceof Error ? e.message : "Try again.",
+        variant: "destructive",
+      });
+    }
+  };
+  return (
+    <div className="flex flex-col gap-2 pb-2">
+      <p className="border border-line bg-background p-2.5 text-[0.8125rem]">
+        Switches to as needed on {formatShortDate(switchingOn)}. The schedule runs until then.
+        To change the schedule or food instruction, cancel the switch first.
+      </p>
+      <Button type="button" variant="outline" className="w-full" onClick={onCancel} disabled={cancel.isPending}>
+        {cancel.isPending ? <Spinner /> : "Cancel switch"}
+      </Button>
+    </div>
+  );
+}
+
+/**
+ * "Switch to as needed": end the maintenance schedule from a day (today by
+ * default). Doses before it keep their history; from it the medicine is
+ * logged as needed. Not offered while a titration plan holds the medicine.
+ */
+function SwitchToAsNeeded({
+  prescriptionId,
+  todayKey,
+  blockedByTitration,
+}: {
+  prescriptionId: string;
+  todayKey: string;
+  blockedByTitration: boolean;
+}) {
+  const [asking, setAsking] = useState(false);
+  const [from, setFrom] = useState(todayKey);
+  const switchMutation = useSwitchToAsNeeded();
+  const { toast } = useToast();
+  const dateId = useId();
+
+  if (blockedByTitration) {
+    return (
+      <p className="text-[0.8125rem] text-muted-foreground">
+        To take it as needed, end or edit the titration first.
+      </p>
+    );
+  }
+
+  if (!asking) {
+    return (
+      <Button type="button" variant="outline" className="w-full" onClick={() => setAsking(true)}>
+        Switch to as needed
+      </Button>
+    );
+  }
+
+  const confirm = async () => {
+    try {
+      await switchMutation.mutateAsync({ prescriptionId, from });
+      toast({
+        title: from === todayKey ? "Now taken as needed" : `As needed from ${formatShortDate(from)}`,
+        description: "Earlier doses keep their history.",
+      });
+      setAsking(false);
+    } catch (e) {
+      toast({
+        title: "Not switched",
+        description: e instanceof Error ? e.message : "Try again.",
+        variant: "destructive",
+      });
+    }
+  };
+
+  return (
+    <div className="flex flex-col gap-2 border border-line bg-background p-2.5">
+      <Label htmlFor={dateId} className={LABEL}>As needed from</Label>
+      <Input
+        id={dateId}
+        type="date"
+        value={from}
+        min={todayKey}
+        onChange={(e) => setFrom(e.target.value || todayKey)}
+        className="font-mono"
+      />
+      <p className="text-[0.8125rem] text-muted-foreground">
+        The schedule and its reminders stop on this day. You log each dose when you take it.
+      </p>
+      <div className="flex gap-2">
+        <Button variant="outline" className="flex-1" onClick={() => setAsking(false)} disabled={switchMutation.isPending}>
+          Cancel
+        </Button>
+        <Button className="flex-[2]" onClick={confirm} disabled={switchMutation.isPending || from < todayKey}>
+          {switchMutation.isPending ? <Spinner /> : "Switch"}
+        </Button>
+      </div>
     </div>
   );
 }

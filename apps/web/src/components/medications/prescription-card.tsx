@@ -15,6 +15,9 @@ import {
   getPendingTitrationPhase,
   getCurrentTimeHHMM,
   formatRescheduleTime,
+  regimenStartsOn,
+  formatShortDate,
+  isRunningMaintenance,
 } from "@/lib/medication-ui-utils";
 import { useNow } from "@/hooks/use-now";
 import { isCombo, formatCompoundShort, formatComboDose } from "@intake/core/compound";
@@ -25,16 +28,20 @@ import {
   useDailyDoseSchedule,
   useLogPrnDose,
   useSchedulesForPhase,
+  useLiveSchedulesForPhase,
+  useSchedulesInEffect,
   usePrnDoseLogs,
   useUndoPrnDose,
+  scheduleDoseUnit,
 } from "@/hooks/use-medication-queries";
 import { computeRefillStatus } from "@/lib/refill-status";
 import { selectEffectivePhase } from "@intake/core/effective-phase";
 import { isOpenDoseStatus } from "@intake/core/dose-rules";
+import { scheduleInEffectOn } from "@intake/core/schedule-window";
 import { useTodayKey } from "@/hooks/use-today-key";
 import { useToast } from "@intake/ui/use-toast";
 import { cn } from "@/lib/utils";
-import type { Prescription } from "@/lib/db";
+import type { PhaseSchedule, Prescription } from "@/lib/db";
 import { toLocalDateKey } from "@/lib/date-utils";
 
 /** How far back the as-needed dose list reaches, in days. */
@@ -125,7 +132,21 @@ export function PrescriptionCard({ prescription, expanded: controlledExpanded, o
   // Gate on phasesLoaded: usePhasesForPrescription returns [] while loading, so
   // without this a scheduled prescription would briefly look as-needed and a
   // fast click could log a PRN dose against the wrong regimen.
-  const isAsNeeded = phasesLoaded && !effectivePhase;
+  // A maintenance phase that was switched to as needed (completed, or past
+  // the day its rows were closed) no longer sets doses either.
+  const liveRows = useLiveSchedulesForPhase(effectivePhase?.id);
+  // undefined while loading, so the card does not flash "As needed".
+  const schedulesInEffect = useSchedulesInEffect(effectivePhase?.id, todayDateStr);
+  // As needed is the default: a medicine is scheduled only while a schedule
+  // is set for today. Before a later start date, after a switch, or with no
+  // running phase, its doses are logged as needed.
+  const isAsNeeded = phasesLoaded && (
+    !effectivePhase ||
+    (effectivePhase.type === "maintenance" &&
+      effectivePhase.status !== "pending" &&
+      !isRunningMaintenance(effectivePhase, liveRows, todayDateStr)) ||
+    (effectivePhase.status === "active" && schedulesInEffect !== undefined && schedulesInEffect.length === 0)
+  );
 
   const brandStrength = activeInventory
     ? isCombo(activeInventory)
@@ -166,10 +187,23 @@ export function PrescriptionCard({ prescription, expanded: controlledExpanded, o
     });
   };
 
+  // A regimen saved with a later start date: nothing is due yet, and the card
+  // says when it begins rather than "No doses today".
+  // Only when no row is in effect today: a regimen already running with a
+  // later "Apply from" change (its old rows still apply) has begun.
+  // Read from every live row: a later Apply-from change closes the first
+  // regimen's rows, which still start it.
+  const startsOn = effectivePhase && schedulesInEffect?.length === 0
+    ? regimenStartsOn(liveRows, todayDateStr)
+    : undefined;
+  const startingRows = startsOn
+    ? liveRows.filter((r) => scheduleInEffectOn(r, startsOn))
+    : [];
+
   let nextDoseLabel: string;
   let nextDue = false;
   if (isAsNeeded) {
-    nextDoseLabel = "As needed";
+    nextDoseLabel = startsOn ? `As needed until ${formatShortDate(startsOn)}` : "As needed";
   } else if (prescriptionSlots.length === 0) {
     nextDoseLabel = "No doses today";
   } else if (allHandled) {
@@ -184,7 +218,7 @@ export function PrescriptionCard({ prescription, expanded: controlledExpanded, o
   // Shared with the inventory drawer and the refill notifier (pill OR days
   // threshold, over the phase that drives today's doses).
   const refillPhase = selectEffectivePhase(phases);
-  const refillSchedules = useSchedulesForPhase(refillPhase?.id);
+  const refillSchedules = useSchedulesForPhase(refillPhase?.id, todayDateStr);
   const refill = activeInventory
     ? computeRefillStatus(activeInventory, refillPhase, refillSchedules)
     : null;
@@ -197,16 +231,19 @@ export function PrescriptionCard({ prescription, expanded: controlledExpanded, o
   // plain summed mg otherwise. Today's slot when there is one; on a day with
   // no dose (or while today's slots load) the phase's own schedule, so "—"
   // only ever means no schedule is set up.
-  const firstSchedule = refillSchedules
+  // A regimen that starts later has no row in effect today: show its dose.
+  const firstSchedule = (startsOn ? startingRows : refillSchedules)
     .filter((s) => s.enabled)
     .sort((a, b) => a.time.localeCompare(b.time))[0];
   const dosageChip =
     dosageMg !== undefined
       ? formatComboDose(dosageMg, unit, firstSlot?.inventory)
       : firstSchedule
-        ? formatComboDose(firstSchedule.dosage, unit, activeInventory)
+        // A row of its own unit (closed before a unit change) keeps it.
+        ? formatComboDose(firstSchedule.dosage, scheduleDoseUnit(firstSchedule, unit), activeInventory)
         : undefined;
-  const chip = isAsNeeded ? (brandStrength ?? "—") : (dosageChip ?? "—");
+  // A schedule that starts later still shows its prescribed dose.
+  const chip = isAsNeeded && !startsOn ? (brandStrength ?? "—") : (dosageChip ?? "—");
 
   const hasBadges = !!(activeTitration || pendingTitration || isNegativeStock || isLowStock || hasUntrackedStock);
   const food = effectivePhase?.foodInstruction && effectivePhase.foodInstruction !== "none"
@@ -214,12 +251,20 @@ export function PrescriptionCard({ prescription, expanded: controlledExpanded, o
     : "";
   const lastPrn = prnLogs[0];
 
+  // A row closed before a unit change keeps its own unit; counting tablets
+  // of a brand in another unit would be wrong, so show the dose alone.
+  function upcomingDoseLabel(row: PhaseSchedule): string {
+    const rowUnit = scheduleDoseUnit(row, unit);
+    if (activeInventory?.unit && activeInventory.unit !== rowUnit) return `${row.dosage}${rowUnit}`;
+    return describeBrandDose(row.dosage, rowUnit, activeInventory).label;
+  }
+
   const brandDoseLine = isAsNeeded
     ? "1 tablet as needed"
     : firstSlot?.pillsPerDose != null && dosageMg != null
       ? `${formatDoseAmount(firstSlot)}${food}`
       : !firstSlot && firstSchedule
-        ? `${describeBrandDose(firstSchedule.dosage, unit, activeInventory).label}${food}`
+        ? `${upcomingDoseLabel(firstSchedule)}${food}`
         : null;
 
   return (

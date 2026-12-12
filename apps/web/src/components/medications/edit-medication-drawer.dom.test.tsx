@@ -86,6 +86,39 @@ describe("PrescriptionViewDrawer", () => {
     for (const f of food) expect(f).toHaveClass("min-h-11");
   });
 
+  it("switches a scheduled medicine to as needed from today", async () => {
+    const user = userEvent.setup();
+    const { prescription, phase, schedule } = regimen();
+    await renderWithFixtures(
+      <PrescriptionViewDrawer prescription={prescription} open onOpenChange={() => {}} />,
+      { seed: { prescriptions: [prescription], medicationPhases: [phase], phaseSchedules: [schedule] } },
+    );
+
+    await user.click(await screen.findByRole("button", { name: "Switch to as needed" }));
+    await user.click(screen.getByRole("button", { name: "Switch" }));
+
+    await vi.waitFor(async () => {
+      expect((await db.medicationPhases.get(phase.id))?.status).toBe("completed");
+    });
+    expect(await screen.findByText(/Add a time below to put it back on a schedule/)).toBeInTheDocument();
+  });
+
+  it("does not offer the switch while a titration plan holds the medicine", async () => {
+    const { prescription, phase, schedule } = regimen();
+    const titration = makeMedicationPhase(prescription.id, {
+      type: "titration",
+      status: "pending",
+      titrationPlanId: "plan-1",
+    });
+    await renderWithFixtures(
+      <PrescriptionViewDrawer prescription={prescription} open onOpenChange={() => {}} />,
+      { seed: { prescriptions: [prescription], medicationPhases: [phase, titration], phaseSchedules: [schedule] } },
+    );
+
+    expect(await screen.findByText(/end or edit the titration first/i)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Switch to as needed" })).toBeNull();
+  });
+
   it("orders the schedule day picker from the user's week start", async () => {
     const { prescription, phase, schedule } = regimen();
     const seed = {

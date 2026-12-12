@@ -314,6 +314,41 @@ describe("PrescriptionCard", () => {
     ).toHaveTextContent("1 tablet of 10mg");
   });
 
+  it("shows a row's own unit, without a tablet count of a brand in another unit", async () => {
+    const prescription = makePrescription({ genericName: "Lisinopril" });
+    // The phase moved to mcg from a later date; today's row keeps mg.
+    const phase = makeMedicationPhase(prescription.id, { unit: "mcg" });
+    const later = new Date();
+    later.setDate(later.getDate() + 10);
+    const schedule = makePhaseSchedule(phase.id, {
+      dosage: 10,
+      unit: "mg",
+      time: "09:00",
+      daysOfWeek: [(new Date().getDay() + 3) % 7],
+      effectiveTo: toLocalDateKey(later),
+    });
+    const inventory = makeInventoryItem(prescription.id, {
+      prescriptionId: prescription.id,
+      brandName: "Microdose",
+      strength: 5,
+      unit: "mcg",
+      currentStock: 40,
+    });
+
+    await renderWithFixtures(<PrescriptionCard prescription={prescription} />, {
+      seed: {
+        prescriptions: [prescription],
+        medicationPhases: [phase],
+        phaseSchedules: [schedule],
+        inventoryItems: [inventory],
+      },
+    });
+
+    const brand = await screen.findByRole("button", { name: /microdose, active brand/i });
+    await waitFor(() => expect(brand).toHaveTextContent("10mg"));
+    expect(brand).not.toHaveTextContent("of 5mcg");
+  });
+
   it("shows a dash only when the prescription has no schedule", async () => {
     const prescription = makePrescription({ genericName: "Lisinopril" });
     const phase = makeMedicationPhase(prescription.id, { unit: "mg" });

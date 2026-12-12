@@ -31,6 +31,7 @@ function state(overrides: Partial<AddMedicationFormState> = {}): AddMedicationFo
     currentStock: "",
     refillAlertDays: "",
     refillAlertPills: "",
+    startsOn: "",
     ...overrides,
   };
 }
@@ -55,5 +56,13 @@ describe("DosageStep uneven split warning", () => {
   it("does not warn for the preset whole-tablet doses", () => {
     render(<DosageStep formState={state({ dosageAmount: 2 })} onFieldChange={() => {}} />);
     expect(screen.queryByText(/not a whole or half tablet/i)).not.toBeInTheDocument();
+  });
+});
+
+describe("DosageStep in a titration plan", () => {
+  it("hides the as-needed switch and says the plan sets the doses", () => {
+    render(<DosageStep formState={state()} onFieldChange={() => {}} scheduledByTitration />);
+    expect(screen.queryByLabelText("As needed (PRN)")).toBeNull();
+    expect(screen.getByText(/come from the titration plan/)).toBeTruthy();
   });
 });

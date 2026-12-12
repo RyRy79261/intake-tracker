@@ -194,7 +194,7 @@ test.describe('Synced writes: medications', () => {
     await wizard.getByRole('button', { name: /^Next/ }).click(); // Indication
     await wizard.getByRole('button', { name: /^Next/ }).click(); // Dosage
     await expect(wizard.getByTestId('wizard-step-label')).toHaveText('Dosage');
-    await wizard.getByRole('switch').click(); // As needed: no schedule step
+    await expect(wizard.getByRole('switch')).toBeChecked(); // As needed by default: no schedule step
     await wizard.getByRole('button', { name: /^Next/ }).click();
     await wizard.getByPlaceholder('e.g. 36').fill('30');
     await wizard.getByRole('button', { name: /Save Medication/ }).click();

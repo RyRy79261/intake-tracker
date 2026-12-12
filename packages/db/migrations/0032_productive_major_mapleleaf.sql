@@ -1,0 +1,1 @@
+ALTER TABLE "phase_schedules" ADD COLUMN "end_before_switch" text;

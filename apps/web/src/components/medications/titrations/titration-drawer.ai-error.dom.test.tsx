@@ -24,6 +24,7 @@ vi.mock("@/hooks/use-medication-queries", () => ({
   // The AI request summarises each prescription's current regimen.
   usePhasesForPrescription: () => [],
   useSchedulesForPhase: () => [],
+  useInventoryForPrescription: () => [],
 }));
 vi.mock("@/components/medications/titrations/rx-entry-card", () => ({
   RxEntryCard: () => null,

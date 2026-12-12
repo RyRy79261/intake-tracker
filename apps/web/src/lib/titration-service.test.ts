@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { db } from "@/lib/db";
 import {
   createTitrationPlan,
@@ -24,6 +24,7 @@ import {
   makeMedicationPhase,
   makePhaseSchedule,
   makeDoseLog,
+  makeInventoryItem,
 } from "@/__tests__/fixtures/db-fixtures";
 
 // ---------------------------------------------------------------------------
@@ -469,6 +470,142 @@ async function slotsFor(rxId: string) {
   const slots = await getDailyDoseSchedule(TODAY, getDeviceTimezone());
   return slots.filter((s) => s.prescriptionId === rxId);
 }
+
+describe("completeTitrationPlan — medicine started inside the plan", () => {
+  it("creates a maintenance phase carrying the final dose when there is none", async () => {
+    const rxId = await seedPrescription();
+    const plan = await createTitrationPlan(singleEntryPlan(rxId, 10, { startImmediately: true }, "20:30"));
+    if (!plan.success) throw new Error("setup");
+
+    const done = await completeTitrationPlan(plan.data.id);
+    expect(done.success).toBe(true);
+
+    const phases = (await db.medicationPhases.where("prescriptionId").equals(rxId).toArray())
+      .filter((p) => p.deletedAt == null);
+    const maintenance = phases.filter((p) => p.type === "maintenance");
+    expect(maintenance).toHaveLength(1);
+    expect(maintenance[0]!.status).toBe("active");
+    expect(maintenance[0]!.unit).toBe("mg");
+
+    const slots = await slotsFor(rxId);
+    expect(slots.map((s) => [s.localTime, s.dosageMg])).toEqual([["20:30", 10]]);
+    expect(slots[0]!.phase.type).toBe("maintenance");
+  });
+
+  it("keeps today's taken dose settled after promotion", async () => {
+    const rxId = await seedPrescription();
+    const plan = await createTitrationPlan(singleEntryPlan(rxId, 10, { startImmediately: true }, "00:01"));
+    if (!plan.success) throw new Error("setup");
+    const [titPhase] = await getPhasesForTitrationPlan(plan.data.id);
+    const [titSched] = await db.phaseSchedules.where("phaseId").equals(titPhase!.id).toArray();
+    await db.doseLogs.add(makeDoseLog(rxId, titPhase!.id, titSched!.id, {
+      scheduledDate: TODAY,
+      scheduledTime: "00:01",
+      status: "taken",
+      actionTimestamp: Date.now(),
+    }));
+
+    await completeTitrationPlan(plan.data.id);
+
+    const slots = await slotsFor(rxId);
+    expect(slots).toHaveLength(1);
+    expect(slots[0]!.phase.type).toBe("maintenance");
+    expect(slots[0]!.status).toBe("taken");
+  });
+
+  it("still shows one settled dose for the completion day once it is history", async () => {
+    const rxId = await seedPrescription();
+    const plan = await createTitrationPlan(singleEntryPlan(rxId, 10, { startImmediately: true }, "00:01"));
+    if (!plan.success) throw new Error("setup");
+    const [titPhase] = await getPhasesForTitrationPlan(plan.data.id);
+    const [titSched] = await db.phaseSchedules.where("phaseId").equals(titPhase!.id).toArray();
+    await db.doseLogs.add(makeDoseLog(rxId, titPhase!.id, titSched!.id, {
+      scheduledDate: TODAY,
+      scheduledTime: "00:01",
+      status: "taken",
+      actionTimestamp: Date.now(),
+    }));
+    await completeTitrationPlan(plan.data.id);
+
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const next = new Date();
+      next.setDate(next.getDate() + 1); // a calendar day, not 24h (DST)
+      vi.setSystemTime(next);
+      const slots = (await getDailyDoseSchedule(TODAY, getDeviceTimezone()))
+        .filter((s) => s.prescriptionId === rxId);
+      expect(slots.map((s) => s.status)).toEqual(["taken"]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps an unlogged later dose as one missed slot for the completion day", async () => {
+    const rxId = await seedPrescription();
+    const plan = await createTitrationPlan({
+      ...singleEntryPlan(rxId, 10, { startImmediately: true }, "00:01"),
+      entries: [{
+        prescriptionId: rxId,
+        unit: "mg",
+        schedules: [
+          { time: "00:01", daysOfWeek: [0, 1, 2, 3, 4, 5, 6], dosage: 10 },
+          { time: "23:58", daysOfWeek: [0, 1, 2, 3, 4, 5, 6], dosage: 10 },
+        ],
+      }],
+    });
+    if (!plan.success) throw new Error("setup");
+    const [titPhase] = await getPhasesForTitrationPlan(plan.data.id);
+    const morning = (await db.phaseSchedules.where("phaseId").equals(titPhase!.id).toArray())
+      .find((s) => s.time === "00:01")!;
+    await db.doseLogs.add(makeDoseLog(rxId, titPhase!.id, morning.id, {
+      scheduledDate: TODAY,
+      scheduledTime: "00:01",
+      status: "taken",
+      actionTimestamp: Date.now(),
+    }));
+    await completeTitrationPlan(plan.data.id);
+
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const next = new Date();
+      next.setDate(next.getDate() + 1); // a calendar day, not 24h (DST)
+      vi.setSystemTime(next);
+      const slots = (await getDailyDoseSchedule(TODAY, getDeviceTimezone()))
+        .filter((s) => s.prescriptionId === rxId)
+        .sort((a, b) => a.localTime.localeCompare(b.localTime));
+      expect(slots.map((s) => [s.localTime, s.status])).toEqual([["00:01", "taken"], ["23:58", "missed"]]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("doses a medicine added for the plan in its box's unit", async () => {
+    const rxId = await seedPrescription();
+    await db.inventoryItems.add(makeInventoryItem(rxId, { unit: "mcg", strength: 100, isActive: true }));
+    const input = singleEntryPlan(rxId, 100, { startImmediately: true });
+    delete input.entries[0]!.unit;
+    const plan = await createTitrationPlan(input);
+    if (!plan.success) throw new Error("setup");
+    const [titPhase] = await getPhasesForTitrationPlan(plan.data.id);
+    expect(titPhase!.unit).toBe("mcg");
+  });
+
+  it("does not create an empty maintenance phase when the titration has no live schedules", async () => {
+    const rxId = await seedPrescription();
+    const plan = await createTitrationPlan(singleEntryPlan(rxId, 10, { startImmediately: true }));
+    if (!plan.success) throw new Error("setup");
+    const [titPhase] = await getPhasesForTitrationPlan(plan.data.id);
+    for (const s of await db.phaseSchedules.where("phaseId").equals(titPhase!.id).toArray()) {
+      await db.phaseSchedules.update(s.id, { enabled: false });
+    }
+
+    await completeTitrationPlan(plan.data.id);
+
+    const maintenance = (await db.medicationPhases.where("prescriptionId").equals(rxId).toArray())
+      .filter((p) => p.type === "maintenance");
+    expect(maintenance).toHaveLength(0);
+  });
+});
 
 describe("completeTitrationPlan — superseded maintenance schedules", () => {
   it("shows only the promoted dose afterwards (old maintenance schedule disabled)", async () => {

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useCallback } from "react";
+import { useState, useCallback, useRef, useEffect } from "react";
 import {
   Drawer,
   DrawerContent,
@@ -20,7 +20,7 @@ import {
 import { useAuthGate } from "@/components/auth-guard";
 import { useAddPrescription, usePrescriptions, useAddMedicationToPrescription, usePhasesForPrescription } from "@/hooks/use-medication-queries";
 import { useToast } from "@intake/ui/use-toast";
-import type { MedicationPhase, CompoundStrength, Prescription } from "@/lib/db";
+import type { MedicationPhase, CompoundStrength, Prescription, FoodInstruction } from "@/lib/db";
 import { AlertTriangle, ArrowLeft, ArrowRight, Check } from "lucide-react";
 import { Spinner } from "@intake/ui/spinner";
 import { useInteractionCheck } from "@/hooks/use-interaction-check";
@@ -81,6 +81,23 @@ const STEP_QUESTIONS: Record<WizardStep, string> = {
 interface AddMedicationWizardProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /**
+   * Opened from a titration plan: the plan sets the times and doses, so the
+   * schedule step and the as-needed choice are skipped and the prescription
+   * is saved with no phase of its own.
+   */
+  forTitration?: boolean;
+  /**
+   * Prescriptions the save must not stock or return (a plan's other
+   * entries hold them). Refused before anything is written.
+   */
+  excludePrescriptionIds?: readonly string[];
+  /**
+   * Called with the prescription the save created or stocked, and the food
+   * instruction entered (a plan's phase carries it, as there is no other).
+   * Not called for a save that finishes after this wizard was closed.
+   */
+  onCreated?: (prescriptionId: string, info: { foodInstruction?: FoodInstruction; foodNote?: string }) => void;
 }
 
 /**
@@ -105,7 +122,7 @@ const emptyCompounds = (): CompoundStrength[] => [
   { name: "", strength: 0 },
 ];
 
-export function AddMedicationWizard({ open, onOpenChange }: AddMedicationWizardProps) {
+export function AddMedicationWizard({ open, onOpenChange, forTitration = false, excludePrescriptionIds, onCreated }: AddMedicationWizardProps) {
   const { toast } = useToast();
   const [step, setStep] = useState<WizardStep>("search");
   const showAi = useAuthGate();
@@ -138,7 +155,7 @@ export function AddMedicationWizard({ open, onOpenChange }: AddMedicationWizardP
   // prescription itself, so those steps are skipped.
   const activeSteps = STEPS.filter(s => {
     if ((s === "indication" || s === "dosage") && isExistingPrescription) return false;
-    if (s === "schedule" && (isExistingPrescription || formState.asNeeded)) return false;
+    if (s === "schedule" && (isExistingPrescription || formState.asNeeded || forTitration)) return false;
     return true;
   });
 
@@ -167,18 +184,37 @@ export function AddMedicationWizard({ open, onOpenChange }: AddMedicationWizardP
     }
   }, [existingPrescriptions, selectedPrescriptionPhases, onFieldChange, patch]);
 
+  // Bumped on every close: a save that finishes after it belongs to a wizard
+  // session that is over, and must not close or fill in a newer one.
+  const sessionRef = useRef(0);
+  // The form is cleared after the close animation. A wizard reopened before
+  // then clears it at once instead, so the timer never wipes a new session.
+  const resetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const resetAll = useCallback(() => {
+    resetForm();
+    setStep("search");
+    setConflictCheckState("idle");
+    resetConflicts();
+    setDuplicate(null);
+    setDuplicateChoice(null);
+  }, [resetForm, resetConflicts]);
   const handleClose = useCallback(() => {
+    sessionRef.current += 1;
     onOpenChange(false);
     lookup.clear();
-    setTimeout(() => {
-      resetForm();
-      setStep("search");
-      setConflictCheckState("idle");
-      resetConflicts();
-      setDuplicate(null);
-      setDuplicateChoice(null);
+    if (resetTimerRef.current) clearTimeout(resetTimerRef.current);
+    resetTimerRef.current = setTimeout(() => {
+      resetTimerRef.current = null;
+      resetAll();
     }, 300);
-  }, [onOpenChange, resetForm, resetConflicts, lookup]);
+  }, [onOpenChange, resetAll, lookup]);
+  useEffect(() => {
+    if (open && resetTimerRef.current) {
+      clearTimeout(resetTimerRef.current);
+      resetTimerRef.current = null;
+      resetAll();
+    }
+  }, [open, resetAll]);
 
   // Adding a brand to an existing prescription is the prototype's add-brand
   // host: brand, strength and appearance only.
@@ -242,6 +278,7 @@ export function AddMedicationWizard({ open, onOpenChange }: AddMedicationWizardP
   };
 
   const handleSave = async (choice: DuplicateChoice | null = duplicateChoice) => {
+    const session = sessionRef.current;
     // Combination drugs keep `strength` as the SUM of compound strengths, so
     // the pill math (dosage / strength) stays identical to single-compound.
     const validCompounds = formState.compounds.filter(
@@ -255,6 +292,15 @@ export function AddMedicationWizard({ open, onOpenChange }: AddMedicationWizardP
     const targetPrescriptionId =
       choice === "addToExisting" && duplicate ? duplicate.id : formState.selectedPrescriptionId;
     const addingToExisting = targetPrescriptionId !== "new";
+
+    if (addingToExisting && excludePrescriptionIds?.includes(targetPrescriptionId)) {
+      toast({
+        title: "Already in this plan",
+        description: "That medication has its own entry. Change the doses there.",
+        variant: "destructive",
+      });
+      return;
+    }
 
     // A box added to an existing prescription, or a knowing second
     // prescription for the same drug, is a replacement: ask for the pills on
@@ -341,13 +387,15 @@ export function AddMedicationWizard({ open, onOpenChange }: AddMedicationWizardP
       const refillDays = parseInt(formState.refillAlertDays) || undefined;
       const refillPills = parseInt(formState.refillAlertPills) || undefined;
       const finalBrandName = formState.brandName || capitalizeWords(formState.searchQuery);
-      const finalSchedules = formState.asNeeded
+      const finalSchedules = formState.asNeeded || forTitration
         ? []
         : formState.schedules
             .filter((s) => s.time && s.daysOfWeek.length > 0)
             .map((s) => ({ ...s, dosage: scheduleDosage }));
 
+      let createdId: string | undefined;
       if (addingToExisting) {
+        createdId = targetPrescriptionId;
         await addMedicationToPrescriptionMutation.mutateAsync({
           prescriptionId: targetPrescriptionId,
           brandName: finalBrandName,
@@ -362,7 +410,7 @@ export function AddMedicationWizard({ open, onOpenChange }: AddMedicationWizardP
           ...(refillPills !== undefined && { refillAlertPills: refillPills }),
         });
       } else {
-        await addPrescriptionMutation.mutateAsync({
+        const created = await addPrescriptionMutation.mutateAsync({
           brandName: finalBrandName,
           genericName: finalGenericName,
           strength,
@@ -381,9 +429,25 @@ export function AddMedicationWizard({ open, onOpenChange }: AddMedicationWizardP
           ...(refillPills !== undefined && { refillAlertPills: refillPills }),
           ...(formState.notes && { notes: formState.notes }),
           schedules: finalSchedules,
+          ...(formState.startsOn && finalSchedules.length > 0 && { startsOn: formState.startsOn }),
         });
+        createdId = created.prescription.id;
       }
+      if (session !== sessionRef.current) return;
       handleClose();
+      if (createdId) {
+        // Only a new prescription brings food details: an existing one keeps
+        // its own (the wizard skips those fields for it).
+        onCreated?.(
+          createdId,
+          addingToExisting
+            ? {}
+            : {
+                foodInstruction: formState.foodInstruction,
+                ...(formState.foodNote && { foodNote: formState.foodNote }),
+              },
+        );
+      }
     } catch (err: unknown) {
       console.error(err);
       toast({
@@ -463,7 +527,7 @@ export function AddMedicationWizard({ open, onOpenChange }: AddMedicationWizardP
           <div className="flex flex-none items-center gap-2 px-3.5 pb-1.5 pt-2">
             <div className="min-w-0 flex-1">
               <DrawerTitle className="text-base font-semibold">
-                {isExistingPrescription ? "Add medication" : "Add prescription"}
+                {isExistingPrescription ? "Add medication" : forTitration ? "New medication for plan" : "Add prescription"}
               </DrawerTitle>
               <p className="text-[0.8125rem] text-muted-foreground">
                 Step {currentStepIndex + 1} of {activeSteps.length} ·{" "}
@@ -506,7 +570,7 @@ export function AddMedicationWizard({ open, onOpenChange }: AddMedicationWizardP
               <IndicationStep formState={formState} onFieldChange={onFieldChange} />
             )}
             {step === "dosage" && (
-              <DosageStep formState={formState} onFieldChange={onFieldChange} error={errors.dosage} />
+              <DosageStep formState={formState} onFieldChange={onFieldChange} error={errors.dosage} scheduledByTitration={forTitration} />
             )}
             {step === "schedule" && (
               <ScheduleStep formState={formState} onFieldChange={onFieldChange} />

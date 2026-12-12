@@ -42,6 +42,57 @@ export function getPendingTitrationPhase(
   );
 }
 
+/** The window fields of a schedule row the switch rules read. */
+export interface SwitchRowLike {
+  enabled: boolean;
+  effectiveFrom?: string | null | undefined;
+  effectiveTo?: string | null | undefined;
+}
+
+/**
+ * The day a "Switch to as needed" takes effect, read from the phase's live
+ * rows: every enabled row is closed (`effectiveTo`), so no regimen runs on
+ * after the last close. A regular "Apply from" chain always ends in an open
+ * row, so it never reads as a switch. `undefined` when a row is open or
+ * there are no rows. The phase's `endDate` is NOT used: a maintenance phase
+ * re-activated after a titration keeps an old one.
+ */
+export function asNeededSwitchDay(rows: readonly SwitchRowLike[]): string | undefined {
+  const enabled = rows.filter((r) => r.enabled);
+  if (enabled.length === 0) return undefined;
+  let last: string | undefined;
+  for (const r of enabled) {
+    if (!r.effectiveTo) return undefined;
+    if (last === undefined || r.effectiveTo > last) last = r.effectiveTo;
+  }
+  return last;
+}
+
+/**
+ * Whether a maintenance phase still sets doses on `todayKey`: active, and
+ * not past a switch to as needed. `rows` are the phase's live rows, closed
+ * ones included.
+ */
+export function isRunningMaintenance(
+  phase: Pick<MedicationPhase, "type" | "status">,
+  rows: readonly SwitchRowLike[],
+  todayKey: string,
+): boolean {
+  if (phase.type !== "maintenance" || phase.status !== "active") return false;
+  const day = asNeededSwitchDay(rows);
+  return day === undefined || day > todayKey;
+}
+
+/** The later day a running maintenance phase switches to as needed, if any. */
+export function asNeededFrom(
+  phase: Pick<MedicationPhase, "type" | "status"> | undefined,
+  rows: readonly SwitchRowLike[],
+  todayKey: string,
+): string | undefined {
+  if (!phase || !isRunningMaintenance(phase, rows, todayKey)) return undefined;
+  return asNeededSwitchDay(rows);
+}
+
 /**
  * The phase that actually governs dosing right now. An active titration
  * overrides maintenance — mirrors the logic in dose-schedule-service so the UI
@@ -368,4 +419,33 @@ export function doseStatusLine(slot: DoseSlot, now: number = Date.now()): string
 /** "3 meds", "1 med". */
 export function medsCount(n: number): string {
   return `${n} ${n === 1 ? "med" : "meds"}`;
+}
+
+/**
+ * The day a regimen that has not begun yet starts: the earliest
+ * `effectiveFrom` when every enabled row starts after `todayKey`. `undefined`
+ * once any row is in effect (or there are no rows), so a running
+ * prescription with a later "Apply from" change is not reported as unstarted.
+ */
+export function regimenStartsOn(
+  schedules: readonly { enabled: boolean; effectiveFrom?: string | null; effectiveTo?: string | null }[],
+  todayKey: string,
+): string | undefined {
+  // Rows whose window is empty (a switch closed them before they started)
+  // never apply.
+  const enabled = schedules.filter(
+    (s) => s.enabled && !(s.effectiveFrom && s.effectiveTo && s.effectiveTo <= s.effectiveFrom),
+  );
+  if (enabled.length === 0) return undefined;
+  let first: string | undefined;
+  for (const s of enabled) {
+    if (!s.effectiveFrom || s.effectiveFrom <= todayKey) return undefined;
+    if (first === undefined || s.effectiveFrom < first) first = s.effectiveFrom;
+  }
+  return first;
+}
+
+/** "Dec 15" for a "YYYY-MM-DD" key. */
+export function formatShortDate(dateKey: string): string {
+  return new Date(`${dateKey}T12:00:00`).toLocaleDateString("en-US", { month: "short", day: "numeric" });
 }

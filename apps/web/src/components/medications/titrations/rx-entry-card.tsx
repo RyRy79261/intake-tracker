@@ -22,14 +22,16 @@ import type { RxEntry } from "@/components/medications/titrations/types";
 import { findActiveBrand } from "@/lib/dose-preview";
 import { DoseAmountInput, DosePreviewLine } from "@/components/medications/dose-amount-field";
 
-// Titration phases are always saved in mg (titration-drawer).
-const TITRATION_UNIT = "mg";
+
+/** Picker value that opens the add-medication wizard instead of selecting. */
+export const NEW_MEDICATION_VALUE = "__new__";
 
 export function RxEntryCard({
   entry,
   prescriptions,
   existingRxIds,
   onSelectPrescription,
+  onCreateNew,
   onUpdate,
   onRemove,
   onAddSchedule,
@@ -41,6 +43,8 @@ export function RxEntryCard({
   prescriptions: Prescription[];
   existingRxIds: string[];
   onSelectPrescription: (rxId: string) => void;
+  /** Add a medicine that is not listed yet; omit to hide the option. */
+  onCreateNew?: () => void;
   onUpdate: (update: Partial<RxEntry>) => void;
   onRemove: () => void;
   onAddSchedule: () => void;
@@ -54,13 +58,29 @@ export function RxEntryCard({
   // The brand each dose is counted against: a combo dose is entered as its
   // tablets, and every dose gets a live "= N tablets of X" readout.
   const activeBrand = findActiveBrand(useInventoryForPrescription(selectedRx?.id));
+  // The unit the service saves the phase in (resolveEntryUnit): the
+  // prescription's own, else its box's for a medicine added for the plan.
+  const rxPhases = usePhasesForPrescription(selectedRx?.id);
+  // Same order as the service's pickMaintenancePhase: the running
+  // maintenance phase, else the most recently touched completed one.
+  const maintenance = rxPhases.filter((p) => p.type === "maintenance");
+  const doseUnit =
+    maintenance.find((p) => p.status === "active")?.unit ??
+    maintenance
+      .filter((p) => p.status === "completed")
+      .sort((a, b) => b.updatedAt - a.updatedAt)[0]?.unit ??
+    rxPhases.find((p) => p.type === "titration")?.unit ??
+    activeBrand?.unit ??
+    "mg";
 
   return (
     <div className="flex flex-col gap-2 border border-line p-2">
       <div className="flex items-center gap-2">
         <Select
           value={entry.prescriptionId || ""}
-          onValueChange={(val) => onSelectPrescription(val)}
+          onValueChange={(val) =>
+            val === NEW_MEDICATION_VALUE ? onCreateNew?.() : onSelectPrescription(val)
+          }
         >
           <SelectTrigger className="flex-1">
             <SelectValue placeholder="Select prescription..." />
@@ -76,6 +96,9 @@ export function RxEntryCard({
                 {rx.indication ? ` (${rx.indication})` : ""}
               </SelectItem>
             ))}
+            {onCreateNew && (
+              <SelectItem value={NEW_MEDICATION_VALUE}>+ New medication…</SelectItem>
+            )}
           </SelectContent>
         </Select>
         <Button
@@ -124,7 +147,7 @@ export function RxEntryCard({
               <DoseAmountInput
                 dosage={sched.dosage}
                 onDosageChange={(dosage) => onUpdateSchedule(schedIdx, { dosage })}
-                unit={TITRATION_UNIT}
+                unit={doseUnit}
                 brand={activeBrand}
                 className="w-24 font-mono"
               />
@@ -140,7 +163,7 @@ export function RxEntryCard({
                 </Button>
               )}
             </div>
-            <DosePreviewLine dosage={sched.dosage} unit={TITRATION_UNIT} brand={activeBrand} />
+            <DosePreviewLine dosage={sched.dosage} unit={doseUnit} brand={activeBrand} />
           </div>
         ))}
       </div>

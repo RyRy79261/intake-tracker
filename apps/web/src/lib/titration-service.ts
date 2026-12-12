@@ -38,6 +38,8 @@ export interface TitrationEntryInput {
    */
   unit?: string;
   foodInstruction?: "before" | "after" | "none";
+  /** Food note for a new phase (a medicine added for the plan has no other). */
+  foodNote?: string;
 }
 
 export interface TitrationScheduleInput {
@@ -147,14 +149,40 @@ function pickMaintenancePhase(rxPhases: readonly MedicationPhase[]): MedicationP
  * the prescription's maintenance unit, else whatever a previous titration
  * phase used. "mg" is only the last resort for a prescription with no phase.
  */
-function resolveEntryUnit(entry: TitrationEntryInput, rxPhases: readonly MedicationPhase[]): string {
+function resolveEntryUnit(
+  entry: TitrationEntryInput,
+  rxPhases: readonly MedicationPhase[],
+  brandUnit?: string,
+): string {
   if (entry.unit) return entry.unit;
   const live = rxPhases.filter(isLive);
   return (
     pickMaintenancePhase(live)?.unit ??
-    live.find((p) => p.type === "titration")?.unit ??
+    // The newest titration phase, as the dose editor shows (its phase list
+    // is newest first); row order from the table is not meaningful.
+    live
+      .filter((p) => p.type === "titration")
+      .sort((a, b) => b.createdAt - a.createdAt)[0]?.unit ??
+    // A medicine added for the plan has no phase yet: dose it in the unit
+    // its box is counted in, so pill math divides like for like.
+    brandUnit ??
     "mg"
   );
+}
+
+/**
+ * The active brand's unit per prescription. Read before a write
+ * transaction, which does not span inventoryItems.
+ */
+async function activeBrandUnits(prescriptionIds: readonly string[]): Promise<Map<string, string>> {
+  const units = new Map<string, string>();
+  const items = await db.inventoryItems.where("prescriptionId").anyOf([...prescriptionIds]).toArray();
+  for (const item of items) {
+    if (isLive(item) && item.isActive && !item.isArchived && !units.has(item.prescriptionId)) {
+      units.set(item.prescriptionId, item.unit);
+    }
+  }
+  return units;
 }
 
 async function livePhasesForRxInsideTx(prescriptionId: string): Promise<MedicationPhase[]> {
@@ -304,6 +332,8 @@ export async function createTitrationPlan(
       deviceId: sf.deviceId,
     };
 
+    const brandUnits = await activeBrandUnits(input.entries.map((e) => e.prescriptionId));
+
     await syncedWrite(["titrationPlans", "medicationPhases", "phaseSchedules"], async (w) => {
       const phases: MedicationPhase[] = [];
       const schedules: PhaseSchedule[] = [];
@@ -315,9 +345,10 @@ export async function createTitrationPlan(
           id: phaseId,
           prescriptionId: entry.prescriptionId,
           type: "titration",
-          unit: resolveEntryUnit(entry, rxPhases),
+          unit: resolveEntryUnit(entry, rxPhases, brandUnits.get(entry.prescriptionId)),
           startDate: input.startImmediately ? now : (input.recommendedStartDate ?? now),
           foodInstruction: entry.foodInstruction ?? "none",
+          ...(entry.foodNote && { foodNote: entry.foodNote }),
           status: input.startImmediately ? "active" : "pending",
           titrationPlanId: plan.id,
           createdAt: now,
@@ -397,6 +428,8 @@ export async function updateTitrationPlan(
     if (input.notes !== undefined) planUpdates.notes = input.notes;
     if (input.warnings !== undefined) planUpdates.warnings = input.warnings;
 
+    const brandUnits = await activeBrandUnits((input.entries ?? []).map((e) => e.prescriptionId));
+
     await syncedWrite(["titrationPlans", "medicationPhases", "phaseSchedules", "doseLogs"], async (w) => {
       await w.patch("titrationPlans", plan.id, planUpdates);
 
@@ -419,7 +452,7 @@ export async function updateTitrationPlan(
         for (const entry of input.entries) {
           keptRx.add(entry.prescriptionId);
           const rxPhases = await livePhasesForRxInsideTx(entry.prescriptionId);
-          const unit = resolveEntryUnit(entry, rxPhases);
+          const unit = resolveEntryUnit(entry, rxPhases, brandUnits.get(entry.prescriptionId));
           const existing = phaseByRx.get(entry.prescriptionId);
 
           if (existing) {
@@ -427,6 +460,9 @@ export async function updateTitrationPlan(
             if (existing.unit !== unit) changes.unit = unit;
             if (entry.foodInstruction !== undefined && entry.foodInstruction !== existing.foodInstruction) {
               changes.foodInstruction = entry.foodInstruction;
+            }
+            if (entry.foodNote !== undefined && entry.foodNote !== existing.foodNote) {
+              changes.foodNote = entry.foodNote;
             }
             if (
               existing.status === "pending" &&
@@ -464,6 +500,7 @@ export async function updateTitrationPlan(
             unit,
             startDate: running ? now : (input.recommendedStartDate ?? plan.recommendedStartDate ?? now),
             foodInstruction: entry.foodInstruction ?? "none",
+          ...(entry.foodNote && { foodNote: entry.foodNote }),
             status: running ? "active" : "pending",
             titrationPlanId: plan.id,
             createdAt: now,
@@ -550,7 +587,7 @@ export async function completeTitrationPlan(
   try {
     const now = Date.now();
 
-    await syncedWrite(["titrationPlans", "medicationPhases", "phaseSchedules"], async (w) => {
+    await syncedWrite(["titrationPlans", "medicationPhases", "phaseSchedules", "doseLogs"], async (w) => {
       const plan = await db.titrationPlans.get(planId);
       if (!plan) throw new Error("Titration plan not found");
 
@@ -570,10 +607,32 @@ export async function completeTitrationPlan(
           .filter((s) => s.enabled === true && (!s.effectiveTo || s.effectiveTo > todayKey));
 
         const rxPhases = await livePhasesForRxInsideTx(titPhase.prescriptionId);
-        const maintenancePhase = pickMaintenancePhase(rxPhases);
+        let maintenancePhase = pickMaintenancePhase(rxPhases);
+
+        // A medicine that started inside this plan has no maintenance phase
+        // to promote into. Make one from the titration phase, or its final
+        // doses would be dropped and it would read as "as needed".
+        if (!maintenancePhase && titSchedules.length > 0) {
+          maintenancePhase = {
+            id: crypto.randomUUID(),
+            prescriptionId: titPhase.prescriptionId,
+            type: "maintenance",
+            unit: titPhase.unit,
+            startDate: now,
+            foodInstruction: titPhase.foodInstruction,
+            ...(titPhase.foodNote && { foodNote: titPhase.foodNote }),
+            status: "active",
+            createdAt: now,
+            updatedAt: now,
+            deletedAt: null,
+            deviceId: sf.deviceId,
+          };
+          await w.insert("medicationPhases", maintenancePhase);
+        }
 
         if (maintenancePhase) {
-          for (const os of await liveSchedulesForPhaseInsideTx(maintenancePhase.id)) {
+          const targetId = maintenancePhase.id;
+          for (const os of await liveSchedulesForPhaseInsideTx(targetId)) {
             await w.tombstone("phaseSchedules", os.id);
           }
 
@@ -581,7 +640,7 @@ export async function completeTitrationPlan(
           // scheduleTimeUTC stay consistent.
           const newSchedules: PhaseSchedule[] = titSchedules.map((s) => ({
             id: crypto.randomUUID(),
-            phaseId: maintenancePhase.id,
+            phaseId: targetId,
             time: s.time,
             scheduleTimeUTC: s.scheduleTimeUTC,
             anchorTimezone: s.anchorTimezone,
@@ -598,11 +657,36 @@ export async function completeTitrationPlan(
           }));
           for (const ns of newSchedules) await w.insert("phaseSchedules", ns);
 
+          // Today's slots are keyed by schedule id. A dose already taken or
+          // skipped today under the titration row follows it to its copy, so
+          // the promoted slot does not show as due again.
+          for (const [i, old] of titSchedules.entries()) {
+            const copy = newSchedules[i];
+            if (!copy) continue;
+            const todays = await db.doseLogs
+              .where("[scheduleId+scheduledDate]")
+              .equals([old.id, todayKey])
+              .toArray();
+            for (const log of todays) {
+              if (!isLive(log)) continue;
+              await w.patch("doseLogs", log.id, { scheduleId: copy.id, phaseId: targetId });
+            }
+          }
+
           if (maintenancePhase.status !== "active") {
-            await w.patch("medicationPhases", maintenancePhase.id, { status: "active" });
+            // An old endDate would read as already ended.
+            await w.patch("medicationPhases", maintenancePhase.id, { status: "active", endDate: undefined });
           }
         }
 
+        // From today the promoted copies (and today's logs moved onto them)
+        // carry the doses. Close the plan's rows at today, so a later read
+        // of today as a past day does not also list them, now with no log.
+        for (const s of await liveSchedulesForPhaseInsideTx(titPhase.id)) {
+          if (!s.effectiveTo || s.effectiveTo > todayKey) {
+            await w.patch("phaseSchedules", s.id, { effectiveTo: todayKey });
+          }
+        }
         await w.patch("medicationPhases", titPhase.id, { status: "completed", endDate: now });
       }
 

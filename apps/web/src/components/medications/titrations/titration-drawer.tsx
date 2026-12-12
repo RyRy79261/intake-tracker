@@ -16,6 +16,7 @@ import { AlertTriangle, Plus, TrendingUp } from "lucide-react";
 import { Spinner } from "@intake/ui/spinner";
 import {
   useCreateTitrationPlan,
+  useInventoryForPrescription,
   useNewestPendingChangeDay,
   usePhasesForPrescription,
   usePhasesForTitrationPlan,
@@ -34,6 +35,8 @@ import { sortDaysForDisplay, toLocalDateKey } from "@/lib/date-utils";
 import { ApplyFromField, isApplyFromValid } from "@/components/medications/apply-from-field";
 import { useSettingsStore } from "@/stores/settings-store";
 import { useTitrationDrawerForm } from "@/components/medications/titrations/use-titration-drawer-form";
+import { findActiveBrand } from "@/lib/dose-preview";
+import { AddMedicationWizard } from "@/components/medications/add-medication-wizard";
 
 export function TitrationDrawer({
   open,
@@ -90,6 +93,11 @@ export function TitrationDrawer({
   } = form;
 
   const [aiLoading, setAiLoading] = useState(false);
+  // The entry a "+ New medication" pick came from, while its wizard is open.
+  const [newMedEntryIdx, setNewMedEntryIdx] = useState<number | null>(null);
+  // Mounted on first use and kept: a closed wizard must close through its
+  // Drawer (open=false), which also pops its browser-history entry.
+  const [wizardMounted, setWizardMounted] = useState(false);
   // Each entry's current maintenance regimen, keyed by prescription id and
   // filled in by <CurrentRegimenLoader>.
   const [regimens, setRegimens] = useState<Record<string, CurrentRegimen | undefined>>({});
@@ -130,7 +138,7 @@ export function TitrationDrawer({
           unit,
         );
         const currentSummary = current ? summarizeRegimen(current.schedules, unit) : undefined;
-        const currentDosage = current && currentSummary
+        const currentDosage = current && current.schedules.length > 0 && currentSummary
           ? `${currentSummary.averageDaily} (${current.schedules
             .map((s) => `${s.dosage}${unit} at ${s.time} (${describeDays(s.daysOfWeek)})`)
             .join("; ")})`
@@ -190,6 +198,8 @@ export function TitrationDrawer({
     // No unit: the service inherits the prescription's own (mcg, ml, ...).
     const entryData = entries.map((e) => ({
       prescriptionId: e.prescriptionId,
+      ...(e.foodInstruction && { foodInstruction: e.foodInstruction }),
+      ...(e.foodNote && { foodNote: e.foodNote }),
       schedules: e.schedules.map((s) => ({
         time: s.time,
         daysOfWeek: s.daysOfWeek,
@@ -250,6 +260,7 @@ export function TitrationDrawer({
   };
 
   return (
+    <>
     <Drawer open={open} onOpenChange={onOpenChange}>
       <DrawerContent data-domain="meds" className="flex max-h-[90dvh] flex-col bg-panel shadow-[inset_0_3px_0_hsl(var(--meds))] outline-hidden">
         <DrawerHeader className="shrink-0 border-b border-line text-left">
@@ -345,7 +356,15 @@ export function TitrationDrawer({
                 entryIdx={entryIdx}
                 prescriptions={prescriptions}
                 existingRxIds={entries.map((e) => e.prescriptionId).filter(Boolean)}
-                onSelectPrescription={(rxId) => updateEntry(entryIdx, { prescriptionId: rxId })}
+                // The food fields came with a medicine made in the wizard;
+                // another prescription brings its own.
+                onSelectPrescription={(rxId) =>
+                  updateEntry(entryIdx, { prescriptionId: rxId, foodInstruction: undefined, foodNote: undefined })
+                }
+                onCreateNew={() => {
+                  setWizardMounted(true);
+                  setNewMedEntryIdx(entryIdx);
+                }}
                 onUpdate={(update) => updateEntry(entryIdx, update)}
                 onRemove={() => removeEntry(entryIdx)}
                 onAddSchedule={() => addScheduleToEntry(entryIdx)}
@@ -424,6 +443,40 @@ export function TitrationDrawer({
         </div>
       </DrawerContent>
     </Drawer>
+    {/* Not mounted until first used: a wizard runs its queries even closed. */}
+    {wizardMounted && (
+    <AddMedicationWizard
+      open={newMedEntryIdx !== null}
+      onOpenChange={(o) => { if (!o) setNewMedEntryIdx(null); }}
+      forTitration
+      excludePrescriptionIds={entries
+        .filter((_, i) => i !== newMedEntryIdx)
+        .map((e) => e.prescriptionId)
+        .filter(Boolean)}
+      onCreated={(rxId, { foodInstruction, foodNote }) => {
+        const idx = newMedEntryIdx;
+        setNewMedEntryIdx(null);
+        if (idx === null) return;
+        // The picker disables a prescription another entry holds; the wizard
+        // can still land on one ("Add to existing"). Two entries for one
+        // prescription would hide one regimen, so keep the entry as it was.
+        if (entries.some((e, i) => i !== idx && e.prescriptionId === rxId)) {
+          toast({
+            title: "Already in this plan",
+            description: "That medication has its own entry. Change the doses there.",
+            variant: "destructive",
+          });
+          return;
+        }
+        updateEntry(idx, {
+          prescriptionId: rxId,
+          foodInstruction,
+          foodNote,
+        });
+      }}
+    />
+    )}
+    </>
   );
 }
 
@@ -447,9 +500,20 @@ export function CurrentRegimenLoader({
   const phases = usePhasesForPrescription(prescriptionId);
   const maintenance = getMaintenancePhase(phases);
   const schedules = useSchedulesForPhase(maintenance?.id);
+  // A medicine added for the plan has no maintenance phase: it is dosed in
+  // its box's unit (as the entry editor and the service resolve it), with
+  // no current doses.
+  const brand = findActiveBrand(useInventoryForPrescription(prescriptionId));
+  // Same precedence as the entry editor and the service: a titration
+  // phase's unit before the box's (a brand switch does not change it).
+  const titrationUnit = phases
+    .filter((p) => p.type === "titration")
+    .sort((a, b) => b.createdAt - a.createdAt)[0]?.unit;
   const regimen: CurrentRegimen | undefined = maintenance
     ? { unit: maintenance.unit, schedules: schedules.filter((s) => s.enabled) }
-    : undefined;
+    : titrationUnit ?? brand?.unit
+      ? { unit: (titrationUnit ?? brand?.unit)!, schedules: [] }
+      : undefined;
   // Keyed on content, not array identity: until Dexie resolves, useLiveQuery
   // returns a fresh default [] every render, and reporting on identity would
   // loop (report -> parent state -> re-render -> new [] -> report ...).

@@ -37,7 +37,11 @@ async function addMedication(page: Page) {
   await page.keyboard.press("Enter");
   await expect(page.locator("text=Found: Bisoprolol")).toBeVisible();
   await page.getByRole("button", { name: "Apply to form" }).click();
-  for (let step = 0; step < 5; step++) await page.click('button:has-text("Next")');
+  // Appearance, Indication, Dosage; as needed is the default, so switch it
+  // off on Dosage to keep a schedule; then Schedule, Inventory.
+  for (let step = 0; step < 3; step++) await page.click('button:has-text("Next")');
+  await page.getByRole("switch").click();
+  for (let step = 0; step < 2; step++) await page.click('button:has-text("Next")');
   await page.fill('input[placeholder="e.g. 36"]', "30");
   await page.click('button:has-text("Save Medication")');
   await expect(page.getByRole("dialog")).toBeHidden({ timeout: 5000 });
