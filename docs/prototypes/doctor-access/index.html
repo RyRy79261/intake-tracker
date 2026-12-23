@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Doctor access mock-up</title>
+<meta name="claude:search" content="A clickable mock-up of a health tracker feature that lets a patient give a doctor timed access to a health timeline. Walk through seven screens: doctors list, new access, link and code, doctor sign-in, email, timeline in three layouts, and access log. Square, flat, instrument-like look. A prototype or wireframe with sample data.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#E9E7E1,#10121C);--panel:light-dark(#FAF9F5,#181B28);--chrome:light-dark(#D8D4C9,#242838);--line:light-dark(#B7B2A5,#353A4E);--fg:light-dark(#14161F,#EDEFF6);--mut:light-dark(#5D6070,#979CB3);--on:light-dark(#fff,#10121C);
+--journal:light-dark(#9E400B,#FF8A4C);--meds:light-dark(#08786F,#2FD1C2);--bp:light-dark(#C0262A,#FF5E5A);--food:light-dark(#8D5A00,#F4B73E);--water:light-dark(#0A68B8,#4AAEFF);--caf:light-dark(#84502B,#CF9468);--weight:light-dark(#177A4A,#52D38F)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.5 "IBM Plex Sans",system-ui,sans-serif;overflow-x:clip}
+header,nav,main{padding-inline:max(16px,4vw)}
+header{padding-block:18px 10px}h1{font-size:24px;line-height:1.15;margin:0 0 4px}header p{margin:0;color:var(--mut);max-width:68ch}
+nav{display:flex;overflow-x:auto;border-block:1px solid var(--line);background:var(--chrome)}
+nav button{flex:none;border:0;border-right:1px solid var(--line);background:none;padding:0 14px;font-size:14px}
+nav button[aria-current=step]{background:var(--fg);color:var(--bg)}
+nav small{display:block;font-size:13px;opacity:.75}
+button,input,select{font:inherit;color:inherit;border-radius:0;min-height:44px}
+button{cursor:pointer;border:1px solid var(--mut);background:var(--panel);padding:0 14px}
+button.go{background:var(--fg);color:var(--bg);border-color:var(--fg);font-weight:600}
+button.bad{color:var(--bp);border-color:var(--bp)}
+:focus-visible{outline:2px solid var(--water);outline-offset:2px}
+input,select{border:1px solid var(--mut);background:var(--bg);padding:0 10px;width:100%;font-size:16px}
+input[type=checkbox]{width:20px;height:20px;min-height:0;accent-color:var(--fg);flex:none;margin:0}
+main{padding-block:20px 48px}
+.win{max-width:560px;margin:auto;background:var(--panel);border:1px solid var(--line)}
+.win.wide{max-width:1080px}
+.bar{display:flex;gap:10px;align-items:center;justify-content:space-between;background:var(--chrome);border-bottom:1px solid var(--line);padding:8px 14px;font-weight:600;min-height:44px;flex-wrap:wrap}
+.bar span{font-weight:400;color:var(--mut);font-size:14px}
+.in{padding:16px 14px}h2{font-size:19px;line-height:1.25;margin:0 0 8px}h3{font-size:15px;margin:20px 0 6px}
+.in p{margin:0 0 12px}.mut{color:var(--mut);font-size:14px}.num{font-family:"IBM Plex Mono",monospace}
+label.f{display:block;font-size:14px;color:var(--mut);margin-bottom:12px}label.f input,label.f select{color:var(--fg);margin-top:3px}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:0 12px}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
+.chips{display:flex;gap:6px;flex-wrap:wrap}
+.chips button{font-size:14px;padding:0 12px}.chips button[aria-pressed=true]{background:var(--c,var(--fg));color:var(--on);border-color:var(--c,var(--fg))}
+.chips button[aria-pressed=true]:not([style]){color:var(--bg)}
+.pick{display:flex;gap:12px;align-items:center;padding:9px 12px;border-bottom:1px solid var(--line);box-shadow:inset 3px 0 var(--c);min-height:48px;cursor:pointer}
+.pick small{display:block;color:var(--mut);font-size:13px}
+.item{border:1px solid var(--line);padding:12px;margin-bottom:10px;background:var(--bg)}
+.item b{display:block}.tag{display:inline-block;font-size:13px;border:1px solid;padding:1px 7px}
+.code{font:600 34px/1.2 "IBM Plex Mono",monospace;letter-spacing:.06em;margin:4px 0}
+.box{border:1px solid var(--line);background:var(--bg);padding:12px;margin:0 0 12px}.link{overflow-wrap:anywhere;font-size:14px}
+.err{color:var(--bp);font-weight:600}
+.find{position:sticky;top:0;z-index:2;background:var(--panel);border-bottom:1px solid var(--line);padding:12px 14px;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto;gap:8px;align-items:end}
+.find label{margin:0}.find p{grid-column:1/-1;margin:0;font-size:14px}
+.tools{padding:10px 14px;border-bottom:1px solid var(--line)}
+.day{background:var(--chrome);padding:5px 14px;font-weight:600;font-size:14px}
+.ev{display:grid;grid-template-columns:64px minmax(0,1fr) auto;gap:10px;padding:9px 14px;border-bottom:1px solid var(--line);box-shadow:inset 4px 0 var(--c)}
+.ev time{font-family:"IBM Plex Mono",monospace;font-weight:600}.ev small{display:block;color:var(--mut);font-size:14px}.ev em{font-style:normal;color:var(--mut);font-size:14px;white-space:nowrap}
+.ev.hit{background:color-mix(in srgb,var(--c) 14%,transparent)}
+.scroll{overflow-x:auto}.lanes{min-width:860px;position:relative;padding:0 14px 8px 128px}
+.lane{position:relative;height:50px;border-bottom:1px solid var(--line)}.lane>span{position:absolute;left:-114px;top:14px;width:108px;font-size:13px;line-height:1.2;color:var(--c);font-weight:600}
+.dot{position:absolute;top:3px;width:44px;margin-left:-22px;min-height:44px;height:44px;border:0;background:none;padding:0}
+.dot::before{content:"";position:absolute;left:18px;top:12px;width:8px;height:20px;background:var(--c)}.dot[aria-pressed=true]::before{outline:3px solid var(--fg)}
+.tick{position:relative;height:26px}.tick i{position:absolute;font:13px "IBM Plex Mono",monospace;color:var(--mut);transform:translateX(-50%)}
+.at{position:absolute;top:0;bottom:0;width:2px;background:var(--fg);opacity:.6;pointer-events:none}
+.mail{background:#fff;color:#14161F;border:1px solid #B7B2A5;max-width:560px;margin:auto}.mail .h{background:#14161F;color:#fff;padding:16px 24px;font-weight:600}.mail .b{padding:24px}.mail h2{font-size:21px}.mail button{background:#14161F;color:#fff;border-color:#14161F;font-weight:600}.mail .t{background:#F2F0EA;color:#5D6070;font-size:13px;padding:14px 24px}
+.note{max-width:560px;margin:14px auto 0;color:var(--mut);font-size:14px}
+@media(max-width:480px){.find{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.find button{grid-column:1/-1}.ev{grid-template-columns:54px minmax(0,1fr) auto;gap:8px}}
+@media print{header,nav,.find,.tools,.row{display:none}}
+</style></head><body>
+<header><h1>Doctor access: click through it</h1><p>Every name, time and reading is a sample. What you choose in New access decides what the doctor sees later.</p></header>
+<nav aria-label="Steps" id="nav"></nav><main id="app" tabindex="-1"></main>
+<script>{
+const $=s=>document.querySelector(s),STEPS=[['Doctors','You'],['New access','You'],['Link and code','You'],['Sign in','Doctor'],['Email','Doctor'],['Timeline','Doctor'],['Who looked','You']];
+const CATS={journal:['Journal','What you did and felt, in your words','--journal'],meds:['Medicines taken','Name, dose and time','--meds'],pulse:['Pulse only','No blood pressure values','--bp'],bp:['Blood pressure','The full reading, with pulse','--bp'],mealt:['Meal times only','That you ate, not what','--food'],meal:['Meals in detail','What and how much','--food'],water:['Drinks','Amounts','--water'],caf:['Caffeine and alcohol','Amounts','--caf'],weight:['Weight','','--weight']};
+const PRE={'Holter / ECG':['journal','meds','bp','mealt','caf'],'Weight and fluids':['weight','water','meds'],Everything:['journal','meds','bp','meal','water','caf','weight']};
+// minutes from Tuesday 00:00
+const h=(d,H,M)=>d*1440+H*60+M;
+const EV=[[h(0,9,40),'journal','Holter fitted','At the practice'],[h(0,10,15),'caf','Coffee','95 mg caffeine'],[h(0,10,20),'eat','Breakfast','Rye bread, cheese, 180 g'],[h(0,10,30),'meds','Bisoprolol','2.5 mg, taken'],[h(0,12,50),'water','Water','330 ml'],[h(0,13,10),'eat','Lunch','Lentil soup, 400 g'],[h(0,14,29),'journal','Carried 50 kg upstairs','"Two bags of cement to the third floor. Out of breath at the top."'],[h(0,14,36),'journal','Heart pounding','"Sat down, settled after about five minutes." Chest, 4 of 10'],[h(0,14,48),'bpr','138/84','Pulse 104, sitting'],[h(0,15,5),'water','Water','500 ml'],[h(0,16,40),'caf','Black tea','45 mg caffeine'],[h(0,18,30),'journal','Cycled home','"Flat, easy pace, 25 minutes."',1],[h(0,19,30),'eat','Dinner','Chicken and rice, 520 g'],[h(0,21,0),'bpr','121/76','Pulse 68, sitting'],[h(0,23,15),'journal','Went to bed','',1],[h(1,3,10),'journal','Woke up suddenly','"Bad dream, heart racing for a minute."',1],[h(1,7,20),'journal','Got up',''],[h(1,7,30),'weight','81.4 kg',''],[h(1,7,45),'bpr','118/74','Pulse 61, sitting'],[h(1,8,0),'meds','Bisoprolol','2.5 mg, taken'],[h(1,8,20),'eat','Breakfast','Oats and banana, 300 g'],[h(1,9,55),'journal','Holter removed','At the practice']];
+const S={step:0,scope:[...PRE['Holter / ECG']],pre:'Holter / ECG',name:'Dr M. Adler',mail:'m.adler@example.com',off:2,left:10,err:'',view:'Log',hide:[],day:0,time:'14:32',found:null,span:30,sel:null,revoked:false,signed:false,made:true,days:'14'};
+const esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const p2=n=>String(n).padStart(2,'0'),clock=t=>p2(Math.floor(t%1440/60))+':'+p2(t%60);
+const DAY=['Tuesday 12 January','Wednesday 13 January'],col=c=>`--c:var(${CATS[c][2]})`;
+function rows(all){const o=S.scope,r=[];for(const [t,k,a,b,ap] of EV){let c=k,x=a,y=b;
+ if(k==='eat'){if(o.includes('meal'))c='meal';else if(o.includes('mealt')){c='mealt';x='Ate';y=''}else continue}
+ if(k==='bpr'){if(o.includes('bp')){c='bp'}else if(o.includes('pulse')){c='pulse';x=b.split(',')[0];y=''}else continue}
+ if(!o.includes(c)||(!all&&S.hide.includes(c)))continue;r.push({t,c,x,y,ap,i:r.length})}return r}
+const rel=d=>d===0?'same time':Math.abs(d)<60?`${Math.abs(d)} min ${d<0?'before':'after'}`:`${Math.floor(Math.abs(d)/60)} h ${Math.abs(d)%60} min ${d<0?'before':'after'}`;
+const near=e=>S.found!==null&&Math.abs(e.t-S.found)<=S.span;
+const ev=e=>`<div class="ev ${near(e)?'hit':''}" style="${col(e.c)}"><time>${e.ap?'~':''}${clock(e.t)}</time><div><b>${e.x}</b>${e.y?`<small>${e.y}</small>`:''}</div><em>${near(e)?rel(e.t-S.found):''}</em></div>`;
+const list=r=>{let d=-1;return r.map(e=>{const n=Math.floor(e.t/1440);const hd=n!==d?`<div class="day">${DAY[n]}</div>`:'';d=n;return hd+ev(e)}).join('')||'<p class="in mut">Nothing to show with these choices.</p>'};
+function lanes(r){const a=h(0,9,0),z=h(1,10,30),x=t=>(t-a)/(z-a)*100,cs=[...new Set(r.map(e=>e.c))];let tk='';for(let t=h(0,10,0);t<z;t+=180)tk+=`<i style="left:${x(t)}%">${clock(t)}</i>`;
+ const s=r.find(e=>e.t+e.c===S.sel);
+ return `<div class="scroll" tabindex="0" aria-label="Lanes, scrolls sideways"><div class="lanes"><div style="position:relative"><div class="tick">${tk}</div>${cs.map(c=>`<div class="lane" style="${col(c)}"><span>${CATS[c][0]}</span>${r.filter(e=>e.c===c).map(e=>`<button class="dot" data-sel="${e.t+e.c}" aria-pressed="${S.sel===e.t+e.c}" style="left:${x(e.t)}%" aria-label="${clock(e.t)} ${e.x}" title="${clock(e.t)} ${e.x}"></button>`).join('')}</div>`).join('')}${S.found!==null?`<div class="at" style="left:${x(S.found)}%"></div>`:''}</div></div></div>${s?ev(s):'<p class="in mut">Tap a mark to read it. The line is the time you looked for.</p>'}`}
+function around(r){const f=S.found??h(0,14,30),k=r.filter(e=>Math.abs(e.t-f)<=S.span);
+ return `<div class="tools"><div class="chips">${[15,30,60,180].map(n=>`<button data-span="${n}" aria-pressed="${S.span===n}">${n<60?n+' min':n/60+' h'}</button>`).join('')}</div><p class="mut" style="margin:8px 0 0">Before and after ${clock(f)}, ${DAY[Math.floor(f/1440)]}</p></div>${k.map(e=>ev(e)).join('')||'<p class="in mut">Nothing logged in this stretch. Try a wider one.</p>'}`}
+const V=[
+()=>`<div class="win"><div class="bar">Care <span>Doctors</span></div><div class="in"><h2>Who can see your data</h2>
+ ${S.made?`<div class="item"><b>${esc(S.name)}</b><span class="mut">${esc(S.mail)}</span><p style="margin:8px 0"><span class="tag" style="color:var(${S.revoked?'--mut':'--weight'})">${S.revoked?'Revoked':S.left<=0?'Locked':'Active'}</span> <span class="mut">12 to 13 January, ${S.scope.length} kinds of data</span></p><div class="row" style="margin:0"><button data-go="6">Who looked</button><button data-go="2">Link and code</button></div></div>`:''}
+ <div class="item"><b>Dr S. Okoro</b><span class="mut">s.okoro@example.com</span><p style="margin:8px 0 0"><span class="tag" style="color:var(--mut)">Ended</span> <span class="mut">Weight, October to December</span></p></div>
+ <div class="row"><button class="go" data-go="1">Give a doctor access</button></div><h3>Later in this window</h3><p class="mut">Results, Letters and Recordings become tabs beside Doctors.</p></div></div>`,
+()=>`<div class="win"><div class="bar">Care <span>New access</span></div><div class="in"><h2>Who, what and until when</h2>
+ <label class="f">Doctor<input id="name" data-k="name" value="${esc(S.name)}"></label><label class="f">Email, where their sign-in link goes<input id="mail" type="email" data-k="mail" value="${esc(S.mail)}"></label>
+ <h3>What they can see</h3><div class="chips" style="margin-bottom:10px">${Object.keys(PRE).map(k=>`<button data-pre="${k}" aria-pressed="${S.pre===k}">${k}</button>`).join('')}</div>
+ ${Object.entries(CATS).map(([k,c])=>`<label class="pick" style="${col(k)}"><input type="checkbox" id="c-${k}" data-cat="${k}" ${S.scope.includes(k)?'checked':''}><span>${c[0]}${c[1]?`<small>${c[1]}</small>`:''}</span></label>`).join('')}
+ <h3>Which days</h3><div class="two"><label class="f">From<input id="from" type="datetime-local" value="2027-01-12T09:40"></label><label class="f">To<input id="to" type="datetime-local" value="2027-01-13T10:00"></label></div>
+ <h3>Access ends</h3><div class="chips">${['1','7','14','30'].map(d=>`<button data-days="${d}" aria-pressed="${S.days===d}">${d==='1'?'Tomorrow':'In '+d+' days'}</button>`).join('')}</div>
+ <h3>Recorder clock</h3><label class="f">Minutes the recorder runs ahead of your phone (minus if behind)<input id="off" type="number" data-k="off" value="${S.off}"></label>
+ <div class="row"><button class="go" data-make>Create access</button><button data-prev>Preview as doctor</button></div></div></div>`,
+()=>`<div class="win"><div class="bar">Care <span>Link and code</span></div><div class="in"><h2>Send the link. Say the code.</h2><p class="mut">Two separate ways, so one lost message opens nothing.</p>
+ <h3>The link</h3><div class="box link num">intake-tracker.ryanjnoble.dev/shared#k7Qm…x2Vd</div><div class="row" style="margin:0"><button data-toast>Copy link</button><button data-toast>Show QR code</button></div>
+ <h3>The code</h3><div class="box"><div class="code">4827 1950</div><span class="mut">In person or by phone, not in the same message. Shown only now; you can make a new one.</span></div>
+ <p id="toast" class="mut" role="status"></p><div class="row"><button class="go" data-go="3">See the doctor's side</button></div></div></div>`,
+()=>S.revoked?gone():`<div class="win"><div class="bar">Shared health record</div><div class="in"><h2>A patient shared their record with you</h2><p>Enter your email and the code the patient gave you. We email you a link that opens it. No account needed.</p>
+ <form id="login"><label class="f">Your email<input id="dmail" type="email" autocomplete="email" required value="${esc(S.mail)}"></label><label class="f">Code<input id="dcode" class="num" inputmode="numeric" autocomplete="off" required placeholder="8 digits"></label>
+ <p class="err" role="alert">${S.err}</p><button class="go" ${S.left<=0?'disabled':''}>Email me the link</button></form></div></div><p class="note">The sample code is 4827 1950. Try a wrong one too.</p>`,
+()=>S.revoked?gone():`<p class="note" style="margin:0 auto 12px"><b style="color:var(--fg)">Your link to the shared record</b><br>From: Intake Tracker. To: ${esc(S.mail)}</p><div class="mail"><div class="h">Intake Tracker</div><div class="b"><h2>The record you asked for is ready</h2><p>Open it with the button below. You can then read it for one hour.</p><button data-open>Open the record</button><p style="margin:16px 0 0">The link works once and stops working in 10 minutes. If it has run out, ask for a new one with the same email and code.</p><p style="margin:12px 0 0">If you did not ask for this, ignore this email.</p></div><div class="t">You get this email because someone entered this address and a valid code on a shared record.</div></div><p class="note">No name and no health data, because the mail service keeps a copy. The button leads to a page with one more button, so a mail scanner cannot use up the link.</p>`,
+()=>{if(S.revoked)return gone();const all=[...new Set(rows(1).map(e=>e.c))],r=rows();
+ return `<div class="win wide"><div class="bar">Shared health record <span>12 to 13 January 2027. Session ends in <b class="num">59 min</b></span></div>
+ <form class="find" id="find"><label class="f">Day<select id="day"><option value="0" ${S.day===0?'selected':''}>Tue 12 Jan</option><option value="1" ${S.day===1?'selected':''}>Wed 13 Jan</option></select></label><label class="f">Time on the recorder<input id="time" class="num" type="time" required value="${S.time}"></label><button class="go">Find this time</button>
+ <p role="status">${S.found===null?'<span class="mut">See something on the ECG? Enter its time to see what was happening.</span>':`<b class="num">${S.time}</b> on the recorder is <b class="num">${clock(S.found)}</b> in this log. ${r.filter(near).length} entries within ${S.span} min.`}</p></form>
+ <div class="tools"><div class="chips" role="group" aria-label="Show">${all.map(c=>`<button data-hide="${c}" aria-pressed="${!S.hide.includes(c)}" style="${col(c)}">${CATS[c][0]}</button>`).join('')}</div></div>
+ <div class="tools"><div class="chips" role="group" aria-label="Layout to compare"><span class="mut" style="align-self:center">Layout to compare:</span>${['Log','Lanes','Around a time'].map(v=>`<button data-view="${v}" aria-pressed="${S.view===v}">${v}</button>`).join('')}</div></div>
+ ${S.view==='Log'?list(r):S.view==='Lanes'?lanes(r):around(r)}
+ <p class="in mut" style="margin:0">Logged by the patient, not clinical findings. ~ means an approximate time. Times are Europe/Berlin. Data up to 09:55 on 13 January.</p></div>`},
+()=>`<div class="win"><div class="bar">Care <span>${esc(S.name)}</span></div><div class="in"><h2>${S.revoked?'Access revoked':'Access is on'}</h2><p class="mut">${S.revoked?'The link, the code and any open session have stopped working.':'Until you revoke it or it runs out.'}</p>
+ ${[...(S.revoked?[['Now','You revoked access']]:[]),...(S.signed?[['11:20','Signed in and viewed the timeline'],['11:19','Sign-in link emailed']]:[]),...(S.left<10?[['11:18',`Wrong email or code, ${10-S.left} ${S.left===9?'time':'times'}`]]:[]),['09:58','You created this access']].map(([t,x])=>`<div class="ev" style="--c:var(--line)"><time>${t}</time><div>${x}</div></div>`).join('')}
+ <div class="row">${S.revoked?'<button data-un>Start the mock-up again</button>':'<button class="bad" data-rev>Revoke now</button><button data-go="1">Change what they see</button>'}</div>${S.revoked?'<p class="note" style="margin-left:0">Go back to Timeline to see what the doctor sees now.</p>':''}</div></div>`];
+const gone=()=>`<div class="win"><div class="bar">Shared health record</div><div class="in"><h2>This access has ended</h2><p>Ask the patient if you still need to see the record.</p></div></div>`;
+function draw(){$('#nav').innerHTML=STEPS.map((s,i)=>`<button data-go="${i}" ${i===S.step?'aria-current="step"':''}><small>${s[1]}</small>${s[0]}</button>`).join('');$('#app').innerHTML=V[S.step]();const c=$('#nav [aria-current]');$('#nav').scrollLeft=c.offsetLeft-60}
+function go(i){S.step=i;draw();scrollTo(0,0)}
+document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const d=b.dataset;
+ if(d.go){S.err='';go(+d.go)}else if(d.pre){S.pre=d.pre;S.scope=[...PRE[d.pre]];S.hide=[];draw()}else if(d.days){S.days=d.days;draw()}
+ else if('make' in d){S.made=true;S.revoked=false;S.left=10;S.err='';S.signed=false;go(2)}else if('prev' in d){S.revoked=false;go(5)}
+ else if('toast' in d)$('#toast').textContent='Works in the real app, not in this mock-up.';
+ else if('open' in d){S.signed=true;go(5)}else if(d.hide){S.hide=S.hide.includes(d.hide)?S.hide.filter(x=>x!==d.hide):[...S.hide,d.hide];draw()}
+ else if(d.view){S.view=d.view;draw()}else if(d.span){S.span=+d.span;draw()}else if(d.sel){const x=$('.scroll').scrollLeft;S.sel=d.sel;draw();$('.scroll').scrollLeft=x}
+ else if('rev' in d){S.revoked=true;draw()}else if('un' in d){Object.assign(S,{revoked:false,left:10,signed:false,found:null});go(0)}});
+document.addEventListener('input',e=>{const k=e.target.dataset.k;if(k)S[k]=k==='off'?(+e.target.value||0):e.target.value});
+document.addEventListener('change',e=>{const k=e.target.dataset.cat;if(!k)return;S.pre='';S.scope=e.target.checked?[...S.scope,k]:S.scope.filter(x=>x!==k);
+ const o={pulse:'bp',bp:'pulse',meal:'mealt',mealt:'meal'}[k];if(o&&e.target.checked)S.scope=S.scope.filter(x=>x!==o);draw();$('#c-'+k).focus()});
+document.addEventListener('submit',e=>{e.preventDefault();if(e.target.id==='login'){const ok=$('#dcode').value.replace(/\D/g,'')==='48271950'&&$('#dmail').value.trim().toLowerCase()===S.mail.trim().toLowerCase();
+  if(ok){S.err='';go(4)}else{S.left--;S.err=S.left>0?`That email and code don't match. ${S.left} ${S.left===1?'try':'tries'} left.`:'Locked after too many tries. Ask the patient for a new code.';draw()}}
+ else{S.day=+$('#day').value;S.time=$('#time').value;const [H,M]=S.time.split(':').map(Number);S.found=h(S.day,H,M)-S.off;if(S.span>60)S.span=30;draw();const t=$('.ev.hit');if(t&&S.view==='Log')scrollTo(0,t.getBoundingClientRect().top+scrollY-innerHeight/3)}});
+const hot=window.claude?.hot;hot?.snapshot?.(()=>S);const start=d=>{if(d&&typeof d.step==='number')Object.assign(S,d);draw()};
+hot?.ready?hot.ready(start):start(hot?.data);
+}</script></body></html>
