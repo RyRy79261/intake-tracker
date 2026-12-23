@@ -1,12 +1,12 @@
 # Care: doctor access and medical records (proposal)
 
-Status: proposal, nothing built. The clickable mock-up is `index.html` beside this file (sample data).
+Status: proposal, revised after the first review; nothing built. The clickable mock-up is `index.html` beside this file (sample data).
 
 ## In short
 
 - A new app window called **Care**. First tab: **Doctors**, where you give a doctor timed access to chosen parts of your data. Results, letters and recordings become more tabs later.
 - The doctor needs no account: your link, plus their email, plus a code from you. That gets them an emailed link that opens a one-hour session.
-- They see one timeline and a "find a time" box: type 14:32 from the ECG, see what you were doing.
+- They see your log in time order. A second view, Lanes, plots the same entries along a time axis.
 - Phase 1 stores no files. It needs one new outside service, Resend.
 
 **What the app cannot show today.** There is no continuous heart rate, only the pulse saved with a blood pressure reading. There is no activity tracking either. For a question like "why did the heart rate jump at 14:32?", the **Journal** is the source: "carried 50 kg upstairs" exists only if it was logged there. The doctor brings the ECG; the app brings the explanation.
@@ -28,15 +28,14 @@ I read vendor pages and FAQs, not the products from the inside. I could not conf
 
 ### Timeline layouts
 
-The research behind clinical timelines is [LifeLines](https://www.cs.umd.edu/projects/hcil/lifelines/): one screen, one row per kind of data. A follow-up study found that [lining records up on a chosen event](https://www.cs.umd.edu/~ben/papers/Wang2008Aligning.pdf) made complex tasks 61% faster. The mock-up has three layouts:
+The research behind clinical timelines is [LifeLines](https://www.cs.umd.edu/projects/hcil/lifelines/): one screen, one row per kind of data. A follow-up study found that [lining records up on a chosen event](https://www.cs.umd.edu/~ben/papers/Wang2008Aligning.pdf) made complex tasks 61% faster. The doctor gets two views:
 
-| Layout | Best at | Weak at |
-|---|---|---|
-| **Log**: a list in time order | Reads like a diary, works on a phone, prints well | Slow to see patterns |
-| **Lanes**: a row per kind of data | Whole recording at a glance | Needs a wide screen; hover and tap to read |
-| **Around a time**: one moment, ±30 minutes | Exactly the Holter question | No overview |
+| View | Use |
+|---|---|
+| **Log** (default) | Every entry in time order, like a diary. "Jump to a time" scrolls it. Works on a phone, prints well |
+| **Lanes** | One row per kind of data, plotted along the time axis. An ECG or heart-rate trace can later sit on the same axis |
 
-**Recommendation:** Log as the page, with "find a time" fixed at the top doing what *Around a time* does. Add Lanes on wide screens later if a doctor asks for it.
+A third layout, one moment with 30 minutes either side, was tried and dropped. Doctor pages and the email are dark only; printing uses black on white.
 
 ## 2. Sign-in
 
@@ -55,7 +54,7 @@ You                         Doctor                         Server
 | Piece | Rule | Why |
 |---|---|---|
 | Your link | 256 random bits after the `#`. Same link for the whole access period | Cannot be guessed; stays out of server logs |
-| Code | 8 digits, made by the app, shown once. Stored as a keyed hash | Easy to say on the phone. Make a new one if it is lost |
+| Code | You choose it (6 or more letters or digits) or let the app make 8 digits. Spaces and capitals do not matter. Stored as a keyed hash | A short code is safe only because of the secret link and the limit on wrong tries |
 | Wrong tries | 10 in the life of the access, then it locks until you make a new code. Counted in Postgres | The existing limiter counts in memory and resets on Vercel cold starts, so it cannot do this job |
 | Wrong email or code | "That email and code don't match. 7 tries left." Never says which one | [OWASP](https://cheatsheetseries.owasp.org/cheatsheets/Forgot_Password_Cheat_Sheet.html) prefers an answer that gives nothing away. Here only someone holding your secret link can ask, and a silent failure would leave the doctor waiting for an email that never comes |
 | Emailed link | Works once, for 10 minutes. At most one a minute, ten a day | |
@@ -72,7 +71,7 @@ NIST's current guidance [no longer accepts email](https://pages.nist.gov/800-63-
 
 ## 3. What a doctor can be given
 
-Each access has: the doctor, the kinds of data, the dates of data they may see, and when access ends. The two time limits are separate: "12 to 13 January, readable until 26 January".
+Adding a doctor takes a name or practice, an email, a code and an optional end date. With no end date, access lasts until you revoke it. You then pick which logs: a period and the kinds of data.
 
 | Choice | Shows | Source |
 |---|---|---|
@@ -94,11 +93,10 @@ The server builds each row from a fixed list of allowed fields. Free-text notes 
 
 Before saving, **Preview as doctor** shows exactly what they will see.
 
-### Holter extras
+### Reading the times
 
-- **Clock check.** Recorder and phone clocks drift. Save "recorder shows 14:02, phone shows 14:00" and the doctor can type recorder time; the page converts it.
 - **Approximate times** stay marked with `~`, as in the Journal.
-- **Times** are shown in the time zone each entry was logged in, with the zone named.
+- **Time zone.** Times are shown in the zone each entry was logged in, with the zone named.
 - **Freshness.** Doctors read the server copy, so cloud sync must be on. The page says "Data up to 09:55".
 
 ## 4. Architecture
@@ -114,7 +112,7 @@ Before saving, **Preview as doctor** shows exactly what they will see.
 
 Same approach as Camp 404: a plain `fetch` to Resend, no SDK; `RESEND_API_KEY` and `RESEND_FROM_EMAIL`; an idempotency key and a 10-second limit; a text and an HTML part; a capture file for end-to-end tests that refuses to run on Vercel; the link kept out of deployment logs.
 
-The layout keeps Camp 404's structure (table, inline styles, dark header, one button, quiet footer) in Intake Tracker's own look: ink header, square corners, IBM Plex with fallbacks. See the mock-up.
+The layout keeps Camp 404's structure (table, inline styles, dark header, one button, quiet footer) in Intake Tracker's own look: dark, square corners, IBM Plex with fallbacks. See the mock-up.
 
 [Resend keeps message contents in the US for 30 days](https://resend.com/security/gdpr), even with an EU sending region. So the email carries **no health data and not your name**: only that the record they just asked for is ready. Leave open and click tracking off, because click tracking rewrites links.
 
@@ -123,15 +121,15 @@ The layout keeps Camp 404's structure (table, inline styles, dark header, one bu
 ### Phase 1: server-only tables
 
 ```
-care_contacts    id, user_id, name*, email*, practice*, created_at, updated_at
+care_contacts    id, user_id, name* (doctor or practice), email*, created_at, updated_at
 
 share_grants     id, user_id, contact_id, label*
                  link_hash, link_enc*          so you can copy the link again
                  code_hmac, failed_tries, locked_at
                  scope text[]                  the choices in section 3
                  data_from, data_to            data_to empty = up to now
-                 expires_at, revoked_at
-                 recorder_offset_sec
+                 expires_at                    empty = until revoked
+                 revoked_at
                  created_at, updated_at
 
 share_links      token_hash, grant_id, expires_at, used_at, created_at
@@ -157,8 +155,6 @@ genetic_results    report_id, gene, variant (HGVS), rsid, genotype, meaning*, cl
 recordings         kind (holter | bp24h), started_at, ended_at, device, clock_offset_sec,
                    summary, submitted_by grant
 recording_series   recording_id, metric (hr_avg | hr_min | hr_max), start_at, step_sec, values
-record_requests    grant_id, direction (to_doctor | to_patient), at_time, question*, status,
-                   answer*
 ```
 
 Lab reference ranges are stored per result, because they differ by lab.
@@ -175,22 +171,22 @@ Letters stay in Google Drive. The app holds the title, date, sender, summary and
 
 ## 7. The flow
 
-1. **Care › Doctors › Give access.** Name and email. Preset "Holter / ECG". Recording start and end. Access ends in 14 days. Recorder clock.
-2. **Preview as doctor**, then create.
-3. **Hand over.** Copy the link or show a QR. The code sits apart: "Say this in person or by phone. Do not put it in the same message."
+1. **Care › Doctors › Add a doctor.** Name or practice, email, code, optional end date. Period and kinds of data.
+2. **Preview as doctor** if you like, then give access.
+3. **Hand over.** Copy the link or show a QR. Give the code separately, in person or by phone.
 4. **Doctor** opens the link, types email and code, reads "Check your email".
 5. **Email**, one button.
-6. **Timeline.** Find a time, filters, print, time left, "Sign out".
-7. **You** see "Opened today, 11:20". You can change what is shared, extend, make a new code or revoke.
+6. **Log.** Jump to a time, filters, Lanes, print, time left, "Sign out".
+7. **You** see who looked and when. You can change what is shared, set or move the end date, change the code or revoke.
 
 ## 8. Phases
 
 | | What | Needs from you |
 |---|---|---|
 | **1. Timed access and timeline** | Care window, doctors, access, sign-in, email, timeline, access log, privacy page | Resend key and sender address; cloud sync on |
-| **2. Talk back** | Doctor picks a moment and asks "what happened here?"; you get it in the app and answer. Doctor sends a note or a heart-rate file | Which export the practice has |
+| **2. ECG on the lanes** | Heart rate from a recording drawn above the lanes, on the same time axis. You add the file, or the doctor uploads it | Which export the practice has |
 | **3. Results** | Blood tests typed or pasted in, charts per analyte, letters and referrals as Drive links | A few real reports to model on |
-| **4. More** | Raw ECG, genetic results | |
+| **4. More** | Raw ECG trace, genetic results | |
 
 Phase 1 also changes `turbo.json` (new variables), `SECURITY.md`, the privacy page (Resend, doctor access), account deletion, and adds end-to-end tests for: wrong code, lock, used link, expired session, revoke while a doctor is reading, and a scope that hides a field.
 
