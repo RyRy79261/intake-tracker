@@ -71,7 +71,9 @@ NIST's current guidance [no longer accepts email](https://pages.nist.gov/800-63-
 
 ## 3. What a doctor can be given
 
-Adding a doctor takes a name or practice, an email, a code and an optional end date. With no end date, access lasts until you revoke it. You then pick a period and press **Filter**. It opens a modal: a grid with one button per metric, in that metric's colour, each showing how many records it has in the chosen period. All, None, and a button with the total. The metrics are the app's own, nothing grouped or renamed by purpose, and none is picked to start with. The form itself shows one line: "6 metrics, 21 records".
+Adding a doctor takes a name or practice, an email, a code and an optional end date. With no end date, access lasts until you revoke it. You then set what they can see: a period, and a filter by metric.
+
+**Filter** opens a modal with a grid of buttons, one per metric, in that metric's colour. Each shows how many records it has in the chosen period. Taps change a draft: **Apply filter** saves it, Cancel (or Esc) leaves the filter as it was. Select all and Clear sit under the grid, and Apply needs at least one metric. The form then lists the chosen metrics by name. The metrics are the app's own, nothing grouped or renamed by purpose, and none is picked to start with.
 
 | Metric | Source |
 |---|---|
@@ -85,11 +87,13 @@ Adding a doctor takes a name or practice, an email, a code and an optional end d
 | Medications | `doseLogs`, `prescriptions` |
 | Journal | `journalEntries` |
 
-The doctor gets the same Filter button and modal, limited to the metrics you picked. Counts come from the synced copy, so they match what the doctor will see.
+The doctor gets the same Filter button and modal, limited to the metrics you picked. Theirs only changes their own view. Counts come from the synced copy, so they match what the doctor will see.
 
 The server builds each row from a fixed list of allowed fields. Free-text notes, except the food's own description,, AI input text, device ids and AI reports are never sent. Notes can hold things you forgot you wrote.
 
-Before saving, **Preview as doctor** shows exactly what they will see.
+Before saving, **Preview as doctor** shows exactly what they will see, marked as a preview, with a way back to the form.
+
+**Edit** opens the same form filled in. Saving takes effect on the doctor's next request. A new code ends open sessions and resets the wrong tries; any other change leaves the link and code as they are. A revoked or ended access can be given again from the same place.
 
 ### Reading the times
 
