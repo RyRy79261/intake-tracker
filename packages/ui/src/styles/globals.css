@@ -103,7 +103,7 @@
   --color-medication-foreground: hsl(var(--onD));
 
   /* IBM Plex Sans for text, IBM Plex Mono for numbers. The next/font
-     variables are set on <body> in apps/web/src/app/layout.tsx. */
+     variables are set on <body> in apps/web/src/app/_fonts/plex.ts. */
   --font-sans: var(--font-plex-sans), -apple-system, "Segoe UI", Roboto, sans-serif;
   --font-mono: var(--font-plex-mono), ui-monospace, Menlo, Consolas, monospace;
 

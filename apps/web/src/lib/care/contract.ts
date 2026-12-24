@@ -1,0 +1,151 @@
+/**
+ * What crosses the wire for doctor access: the Care window's requests
+ * (`/api/care/*`) and the doctor's (`/api/shared/*`). Browser-safe.
+ */
+import { z } from "zod";
+import { METRIC_KEYS, inOrder, type MetricCounts, type MetricKey } from "@/lib/care/metrics";
+
+export const MAX_TRIES = 10;
+export const CODE_MIN = 6;
+/** How long a doctor can read after opening the emailed link. */
+export const SESSION_HOURS = 3;
+
+/** The code as it is compared: capitals, spaces and dashes do not matter. */
+export const normalCode = (code: string): string =>
+  code.normalize("NFKC").replace(/[\s\-\u2010-\u2015]/g, "").toLowerCase();
+
+const isCode = (code: string) => /^[\p{L}\p{N}]{6,64}$/u.test(normalCode(code));
+export const normalEmail = (email: string): string => email.trim().toLowerCase();
+
+export const CodeSchema = z.string().max(100).refine(isCode);
+const EmailSchema = z.string().trim().max(254).pipe(z.email());
+const instant = z.number().int().min(0).max(8.64e15);
+const ScopeSchema = z
+  .array(z.enum(METRIC_KEYS))
+  .min(1)
+  .max(METRIC_KEYS.length)
+  .transform((keys) => inOrder(keys));
+
+const periodFields = {
+  /** 0 = from the start. */
+  dataFrom: instant,
+  /** Exclusive. Null = up to now. */
+  dataTo: instant.nullable(),
+};
+const endsAfterStart = (p: { dataFrom: number; dataTo: number | null }) => p.dataTo === null || p.dataTo > p.dataFrom;
+
+const doctorFields = {
+  name: z.string().trim().min(1).max(120),
+  email: EmailSchema,
+  scope: ScopeSchema,
+  ...periodFields,
+  /** Null = until revoked. */
+  expiresAt: instant.nullable(),
+};
+
+export const NewDoctorSchema = z.object({ ...doctorFields, code: CodeSchema }).refine(endsAfterStart);
+/** An edit. Without a code the old one stays. */
+export const EditDoctorSchema = z.object({ ...doctorFields, code: CodeSchema.optional() }).refine(endsAfterStart);
+export const PeriodSchema = z.object(periodFields).refine(endsAfterStart);
+export const PreviewSchema = z
+  .object({ ...periodFields, scope: ScopeSchema, before: instant.nullish() })
+  .refine(endsAfterStart);
+
+export type NewDoctor = z.infer<typeof NewDoctorSchema>;
+export type EditDoctor = z.infer<typeof EditDoctorSchema>;
+export type Period = z.infer<typeof PeriodSchema>;
+
+export type AccessStatus = "active" | "locked" | "ended" | "revoked";
+
+/** One doctor as the owner sees them. */
+export interface Doctor extends Period {
+  id: string;
+  name: string;
+  email: string;
+  scope: MetricKey[];
+  expiresAt: number | null;
+  status: AccessStatus;
+  triesLeft: number;
+  /** When someone last signed in, or null. */
+  lastSignIn: number | null;
+}
+
+export interface DoctorList {
+  doctors: Doctor[];
+  /** False until the server has an email service: a doctor could not sign in. */
+  emailReady: boolean;
+}
+
+export const LOG_EVENTS = [
+  "created",
+  "changed",
+  "new_code",
+  "wrong_code",
+  "locked",
+  "email_sent",
+  "signed_in",
+  "viewed",
+  "signed_out",
+  "revoked",
+] as const;
+export type LogEvent = (typeof LOG_EVENTS)[number];
+export interface LogItem {
+  at: number;
+  event: LogEvent;
+}
+
+/** One line of the timeline. Every field a doctor can ever receive is here. */
+export interface TimelineRow {
+  id: string;
+  metric: MetricKey;
+  /** Unix ms. */
+  at: number;
+  /** The IANA zone it was logged in. */
+  zone: string;
+  /** "about" is drawn with a "~"; "day" has no time of day. */
+  exact: "exact" | "about" | "day";
+  title: string;
+  detail: string;
+}
+
+export interface Timeline {
+  /** Oldest first. */
+  rows: TimelineRow[];
+  /** Set when older rows of the period were left out: pass it back to get them. */
+  before: number | null;
+  /** How many records each allowed metric has in the whole period. */
+  counts: Partial<MetricCounts>;
+  /** When the newest change to one of the counted records reached the server. */
+  dataUpTo: number | null;
+}
+
+/** The page sends its record's `sessionId` in this header with every later request. */
+export const SESSION_HEADER = "x-shared-session";
+
+/** What the doctor's page gets. */
+export interface SharedRecord extends Timeline, Period {
+  sessionId: string;
+  scope: MetricKey[];
+  sessionEndsAt: number;
+}
+
+export const SignInSchema = z.object({
+  link: z.string().min(1).max(100),
+  email: z.string().max(254),
+  code: z.string().max(100),
+});
+export const TokenSchema = z.object({ token: z.string().min(1).max(100) });
+
+export type SignInAnswer =
+  | { status: "sent" }
+  /** The link is unknown, revoked or past its end: the answer is the same. */
+  | { status: "ended" }
+  | { status: "locked" }
+  | { status: "wrong"; triesLeft: number }
+  /** "minute": an email went out just now. "day": no more today. "busy": too many requests. */
+  | { status: "wait"; why: "minute" | "day" | "busy"; seconds: number }
+  | { status: "not_sent" };
+
+export type OpenAnswer = { status: "open" } | { status: "used" } | { status: "ended" };
+/** Why a doctor's request was refused. */
+export type SessionRefusal = "signed_out" | "ended";

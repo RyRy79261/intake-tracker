@@ -67,9 +67,12 @@ function fieldKey(): Buffer {
   return key;
 }
 
+/** Tables that exist only on the server and call {@link encryptField} themselves. */
+type ServerOnlyTable = "careContacts" | "shareGrants";
+
 interface FieldAad {
   userId: string;
-  tableName: TableName;
+  tableName: TableName | ServerOnlyTable;
   rowId: string;
   field: string;
 }

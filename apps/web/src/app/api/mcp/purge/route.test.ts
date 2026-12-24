@@ -17,6 +17,10 @@ vi.mock("@/lib/mcp/oauth", () => ({
   purgeExpired: (...args: unknown[]) => mockPurgeExpired(...args),
 }));
 
+// Its SQL is covered by the doctor-access integration test.
+const mockPurgeCare = vi.fn();
+vi.mock("@/lib/server/care/purge", () => ({ purgeCare: () => mockPurgeCare() }));
+
 function makeRequest(method: "GET" | "POST", token?: string): NextRequest {
   return new NextRequest("http://localhost/api/mcp/purge", {
     method,
@@ -28,6 +32,8 @@ describe("/api/mcp/purge", () => {
   beforeEach(() => {
     mockPurgeExpired.mockReset();
     mockPurgeExpired.mockResolvedValue(undefined);
+    mockPurgeCare.mockReset();
+    mockPurgeCare.mockResolvedValue(undefined);
     vi.stubEnv("CRON_SECRET", "cron-secret");
   });
 

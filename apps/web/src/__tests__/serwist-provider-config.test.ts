@@ -14,7 +14,7 @@ import { describe, it, expect, beforeAll } from "vitest";
 import * as fs from "fs";
 import * as path from "path";
 
-const LAYOUT_PATH = path.resolve(process.cwd(), "src/app/layout.tsx");
+const LAYOUT_PATH = path.resolve(process.cwd(), "src/app/(app)/layout.tsx");
 
 let raw: string;
 

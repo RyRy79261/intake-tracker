@@ -1,12 +1,14 @@
 import type { NextRequest } from "next/server";
 import { NextResponse } from "next/server";
 import { purgeExpired } from "@/lib/mcp/oauth";
+import { purgeCare } from "@/lib/server/care/purge";
 
 export const dynamic = "force-dynamic";
 
 /**
  * Scheduled clean-up of expired MCP OAuth codes, revoked tokens and tokens
- * whose refresh has expired (mcp-server-auth#13). Scheduled daily in
+ * whose refresh has expired (mcp-server-auth#13), and of doctor access: used
+ * links, old sessions, and access that ended a year ago. Scheduled daily in
  * vercel.json; the token endpoint still purges opportunistically in between.
  *
  * Not behind withAuth: the scheduler authenticates with
@@ -24,7 +26,9 @@ async function handle(request: NextRequest): Promise<NextResponse> {
   }
 
   try {
-    await purgeExpired();
+    // Each runs even when the other fails; a failure still answers 500.
+    const results = await Promise.allSettled([purgeExpired(), purgeCare()]);
+    for (const r of results) if (r.status === "rejected") throw r.reason;
     return NextResponse.json({ ok: true });
   } catch (error) {
     console.error("[mcp/purge] Error:", error);

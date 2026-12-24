@@ -1,11 +1,13 @@
 /**
- * Postgres schema — single source of truth for all 30 tables.
+ * Postgres schema — single source of truth for all 38 tables.
  *
- * Mirrors the @intake/types/records Dexie interfaces exactly (19 app tables),
- * includes 4 push notification tables that replace scripts/push-migration.sql,
- * 3 server-only AI tables (user_api_keys, user_key_shares, ai_usage), and
- * 4 server-only MCP-connector tables (mcp_oauth_clients, mcp_auth_codes,
- * mcp_access_tokens, mcp_audit_log) that have no Dexie counterpart.
+ * Mirrors the @intake/types/records Dexie interfaces exactly (20 app tables),
+ * plus 4 push notification tables that replace scripts/push-migration.sql,
+ * and the server-only tables that have no Dexie counterpart: 4 for AI
+ * (user_api_keys, user_key_shares, ai_usage, insight_jobs), 4 for the MCP
+ * connector (mcp_oauth_clients, mcp_auth_codes, mcp_access_tokens,
+ * mcp_audit_log), native_auth_codes, and 5 for doctor access
+ * (care_contacts, share_grants, share_links, share_sessions, share_log).
  *
  * Conventions:
  *   - TS property: camelCase (matches Dexie interfaces)
@@ -1430,5 +1432,144 @@ export const nativeAuthCodes = pgTable(
   },
   (t) => ({
     expiresIdx: index("idx_native_auth_codes_expires").on(t.expiresAt),
+  }),
+);
+
+// ─────────────────────────────────────────────────────────────────────────
+// Doctor access (the Care window) — server-only (no Dexie mirror).
+//
+// The owner gives one doctor timed, read-only access to chosen metrics. The
+// rules live only here: access that a phone believed revoked while offline
+// would still be open. Names, emails and labels are encrypted with the field
+// vault; links, codes and sessions are stored only as hashes (the owner's own
+// copy of the link is `link_enc`). See apps/web/src/lib/server/care/.
+// ─────────────────────────────────────────────────────────────────────────
+
+export const careContacts = pgTable(
+  "care_contacts",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => usersSync.id, { onDelete: "cascade" }),
+    /** Encrypted: a doctor's name, or a practice. */
+    name: text("name").notNull(),
+    /** Encrypted: where the sign-in link is sent. */
+    email: text("email").notNull(),
+    createdAt: bigint("created_at", { mode: "number" }).notNull(),
+    updatedAt: bigint("updated_at", { mode: "number" }).notNull(),
+  },
+  (t) => ({
+    userIdx: index("idx_care_contacts_user").on(t.userId),
+  }),
+);
+
+export const shareGrants = pgTable(
+  "share_grants",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => usersSync.id, { onDelete: "cascade" }),
+    contactId: text("contact_id")
+      .notNull()
+      .references(() => careContacts.id, { onDelete: "cascade" }),
+    /** SHA-256 of the 256-bit secret after the `#` of the doctor's link. */
+    linkHash: text("link_hash").notNull(),
+    /** The same secret, encrypted, so the owner can copy the link again. */
+    linkEnc: text("link_enc").notNull(),
+    /** HMAC of the code, keyed from the server secret. */
+    codeHmac: text("code_hmac").notNull(),
+    /** Wrong tries since the code was set; at the limit `locked_at` is set. */
+    failedTries: integer("failed_tries").notNull().default(0),
+    lockedAt: bigint("locked_at", { mode: "number" }),
+    /** Metric keys the doctor may read (lib/care/metrics.ts). */
+    scope: text("scope").array().notNull(),
+    dataFrom: bigint("data_from", { mode: "number" }).notNull(),
+    /** Null: up to now. */
+    dataTo: bigint("data_to", { mode: "number" }),
+    /** Null: until revoked. */
+    expiresAt: bigint("expires_at", { mode: "number" }),
+    revokedAt: bigint("revoked_at", { mode: "number" }),
+    /**
+     * Emailed links and sessions count only while their round is this one. A
+     * new code, a new email address and a revoke start the next round, so one
+     * UPDATE of this row ends them all, also those still being made.
+     */
+    round: integer("round").notNull().default(1),
+    /** When the last sign-in email was asked for (one a minute). */
+    lastEmailAt: bigint("last_email_at", { mode: "number" }),
+    createdAt: bigint("created_at", { mode: "number" }).notNull(),
+    updatedAt: bigint("updated_at", { mode: "number" }).notNull(),
+  },
+  (t) => ({
+    linkUnique: uniqueIndex("uq_share_grants_link").on(t.linkHash),
+    contactUnique: uniqueIndex("uq_share_grants_contact").on(t.contactId),
+    userIdx: index("idx_share_grants_user").on(t.userId),
+    scopeCheck: check("share_grants_scope_check", sql`cardinality(${t.scope}) > 0`),
+    periodCheck: check(
+      "share_grants_period_check",
+      sql`${t.dataTo} IS NULL OR ${t.dataTo} > ${t.dataFrom}`,
+    ),
+  }),
+);
+
+/** Emailed sign-in links: single use, ten minutes. */
+export const shareLinks = pgTable(
+  "share_links",
+  {
+    tokenHash: text("token_hash").primaryKey(),
+    grantId: text("grant_id")
+      .notNull()
+      .references(() => shareGrants.id, { onDelete: "cascade" }),
+    /** The access's round when the code was checked. */
+    round: integer("round").notNull(),
+    expiresAt: bigint("expires_at", { mode: "number" }).notNull(),
+    usedAt: bigint("used_at", { mode: "number" }),
+    createdAt: bigint("created_at", { mode: "number" }).notNull(),
+  },
+  (t) => ({
+    grantIdx: index("idx_share_links_grant").on(t.grantId, t.createdAt),
+  }),
+);
+
+/** A doctor's one-hour sessions. The cookie holds the token, this its hash. */
+export const shareSessions = pgTable(
+  "share_sessions",
+  {
+    tokenHash: text("token_hash").primaryKey(),
+    grantId: text("grant_id")
+      .notNull()
+      .references(() => shareGrants.id, { onDelete: "cascade" }),
+    /** The round of the emailed link that opened it. */
+    round: integer("round").notNull(),
+    expiresAt: bigint("expires_at", { mode: "number" }).notNull(),
+    endedAt: bigint("ended_at", { mode: "number" }),
+    lastSeenAt: bigint("last_seen_at", { mode: "number" }),
+    createdAt: bigint("created_at", { mode: "number" }).notNull(),
+  },
+  (t) => ({
+    grantIdx: index("idx_share_sessions_grant").on(t.grantId),
+    expiresIdx: index("idx_share_sessions_expires").on(t.expiresAt),
+  }),
+);
+
+/** "Who looked": what happened to an access. Never an IP address. */
+export const shareLog = pgTable(
+  "share_log",
+  {
+    id: serial("id").primaryKey(),
+    grantId: text("grant_id")
+      .notNull()
+      .references(() => shareGrants.id, { onDelete: "cascade" }),
+    at: bigint("at", { mode: "number" }).notNull(),
+    event: text("event").notNull(),
+  },
+  (t) => ({
+    eventCheck: check(
+      "share_log_event_check",
+      sql`${t.event} IN ('created','changed','new_code','wrong_code','locked','email_sent','signed_in','viewed','signed_out','revoked')`,
+    ),
+    grantAtIdx: index("idx_share_log_grant_at").on(t.grantId, t.at),
   }),
 );

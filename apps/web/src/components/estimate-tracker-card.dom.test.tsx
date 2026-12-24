@@ -131,10 +131,12 @@ describe.each(ESTIMATE_TRACKER_IDS)("EstimateTrackerCard (%s)", (tracker) => {
     await screen.findByText(expected.title);
     vi.useRealTimers();
 
+    // The minute can change between the click and the check.
+    const before = getCurrentDateTimeLocal();
     await user.click(screen.getByRole("button", { name: /add details/i }));
 
-    const when = screen.getByLabelText("When");
-    expect(when).toHaveValue(getCurrentDateTimeLocal());
+    const when = screen.getByLabelText<HTMLInputElement>("When");
+    expect([before, getCurrentDateTimeLocal()]).toContain(when.value);
     expect(when).not.toHaveValue(timestampToDateTimeLocal(staleNow));
   });
 

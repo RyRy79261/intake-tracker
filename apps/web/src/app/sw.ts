@@ -10,7 +10,7 @@
 // notificationclick / SKIP_WAITING handlers below are ported verbatim from it.
 import { defaultCache } from "@serwist/turbopack/worker";
 import type { PrecacheEntry, SerwistGlobalConfig } from "serwist";
-import { Serwist } from "serwist";
+import { NetworkOnly, Serwist } from "serwist";
 
 declare global {
   interface WorkerGlobalScope extends SerwistGlobalConfig {
@@ -30,7 +30,14 @@ const serwist = new Serwist({
   skipWaiting: true,
   clientsClaim: true,
   navigationPreload: true,
-  runtimeCaching: defaultCache,
+  runtimeCaching: [
+    // Doctor access: a stored copy would outlive a revoke.
+    {
+      matcher: ({ url, sameOrigin }) => sameOrigin && /^\/(?:api\/(?:care|shared)|shared)(?:\/|$)/.test(url.pathname),
+      handler: new NetworkOnly(),
+    },
+    ...defaultCache,
+  ],
 });
 
 serwist.addEventListeners();

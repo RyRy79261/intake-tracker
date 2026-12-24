@@ -12,8 +12,8 @@ Two run modes, depending on whether a spec needs a real login:
 
 Two test projects, both Chromium: `phone` (390×844, touch) runs the feature
 specs against the phone shell; `desktop` (1440×900, mouse) runs
-`windows.spec.ts`, `a11y.spec.ts`, `desktop.spec.ts` and
-`drinks-desktop.spec.ts` against desktop mode
+`windows.spec.ts`, `a11y.spec.ts`, `desktop.spec.ts`, `daily-totals.spec.ts`,
+`doctor-access.spec.ts` and `drinks-desktop.spec.ts` against desktop mode
 (module windows, task strip, desk band). Run one with `--project=phone` or
 `--project=desktop`.
 
@@ -71,6 +71,13 @@ pnpm test:e2e                     # full suite (root: turbo run test:e2e)
 pnpm exec playwright test --list  # list without running
 pnpm exec playwright test e2e/dashboard.spec.ts   # single file
 ```
+
+### Doctor access (`doctor-access.spec.ts`)
+Authenticated. No Resend key is needed: the server writes its emails to
+`CARE_MAIL_CAPTURE_FILE` and the spec reads the links there.
+`playwright.config.ts` sets that file and an `API_KEY_ENCRYPTION_SECRET` when
+they are missing. If you reuse a dev server you started yourself, start it with
+the same two variables as the test run.
 
 ### Real signup flow (`signup.spec.ts`)
 Skipped unless `RUN_SIGNUP_E2E=1` **and** a Neon backend is present. Covers

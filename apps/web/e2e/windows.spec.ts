@@ -165,7 +165,7 @@ test.describe("Swiping on a phone", () => {
       .toBe("");
   }
 
-  test("moves along the sys-bar: Home, Medications, Journal, Metrics, History, one window at a time", async ({ page }) => {
+  test("moves along the sys-bar: Home, Medications, Journal, Metrics, History, Care, one window at a time", async ({ page }) => {
     await openHome(page);
     await expect(page.getByRole("navigation", { name: "Jump to" })).toBeVisible();
 
@@ -188,7 +188,13 @@ test.describe("Swiping on a phone", () => {
     await swipe(page, -250);
     await expect(metrics.getByRole("tab", { name: "Records" })).toHaveAttribute("data-state", "active");
     await expect(sysBar(page).getByRole("button", { name: "History" })).toHaveAttribute("aria-pressed", "true");
+    await swipe(page, -250);
+    await expect(windowNamed(page, "Care")).toBeVisible();
+    await expect(page).toHaveURL(/\/care$/);
+    await expect(windows(page)).toHaveCount(1);
 
+    await swipe(page, 250);
+    await expect(metrics.getByRole("tab", { name: "Records" })).toHaveAttribute("data-state", "active");
     await swipe(page, 250);
     await expect(metrics.getByRole("tab", { name: "Report" })).toHaveAttribute("data-state", "active");
     await swipe(page, 250);

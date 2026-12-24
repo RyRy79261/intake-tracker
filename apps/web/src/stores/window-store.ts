@@ -137,6 +137,7 @@ const DEFAULT_ST: Record<WindowAppId, WindowState> = {
   meds: {},
   journal: {},
   metrics: { tab: "summary" },
+  care: {},
   profile: {},
   /** The guide on screen; null for the index. */
   help: { slug: null },

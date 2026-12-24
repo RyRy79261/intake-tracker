@@ -1,3 +1,6 @@
+import { randomBytes } from 'node:crypto';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { loadEnvConfig } from '@next/env';
 import { defineConfig, devices } from '@playwright/test';
 
@@ -8,6 +11,13 @@ import { defineConfig, devices } from '@playwright/test';
 //      otherwise override Next.js' own dotenv load in the child `pnpm dev`.
 loadEnvConfig(process.cwd());
 
+// Doctor access: the server writes its emails to this file instead of sending
+// them (never on a deployment, see lib/server/care/email.ts), and the specs
+// read the links from it. Encrypted fields need a key; any key will do here.
+// Set on process.env, so the test workers see the same values as the server.
+process.env.CARE_MAIL_CAPTURE_FILE ||= path.join(tmpdir(), `intake-e2e-mail-${process.pid}.jsonl`);
+process.env.API_KEY_ENCRYPTION_SECRET ||= randomBytes(32).toString('base64');
+
 /** Specs for desktop mode, or that pick their own viewport per describe. */
 const DESKTOP_SPECS = [
   /windows\.spec\.ts$/,
@@ -15,6 +25,7 @@ const DESKTOP_SPECS = [
   /desktop\.spec\.ts$/,
   /drinks-desktop\.spec\.ts$/,
   /daily-totals\.spec\.ts$/,
+  /doctor-access\.spec\.ts$/,
 ];
 
 /**
@@ -102,6 +113,8 @@ export default defineConfig({
           NEON_AUTH_TEST_EMAIL: process.env.NEON_AUTH_TEST_EMAIL ?? '',
           NEON_AUTH_TEST_PASSWORD: process.env.NEON_AUTH_TEST_PASSWORD ?? '',
           ENABLE_E2E_TEST_ROUTES: process.env.ENABLE_E2E_TEST_ROUTES ?? '',
+          CARE_MAIL_CAPTURE_FILE: process.env.CARE_MAIL_CAPTURE_FILE,
+          API_KEY_ENCRYPTION_SECRET: process.env.API_KEY_ENCRYPTION_SECRET,
         },
       }
     : {
@@ -118,6 +131,8 @@ export default defineConfig({
           NEON_AUTH_TEST_EMAIL: process.env.NEON_AUTH_TEST_EMAIL ?? '',
           NEON_AUTH_TEST_PASSWORD: process.env.NEON_AUTH_TEST_PASSWORD ?? '',
           ENABLE_E2E_TEST_ROUTES: process.env.ENABLE_E2E_TEST_ROUTES ?? '',
+          CARE_MAIL_CAPTURE_FILE: process.env.CARE_MAIL_CAPTURE_FILE,
+          API_KEY_ENCRYPTION_SECRET: process.env.API_KEY_ENCRYPTION_SECRET,
         },
       },
 });

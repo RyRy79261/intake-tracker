@@ -67,6 +67,7 @@ const nextConfig = {
     "@intake/ai-prompts",
     "@intake/core",
     "@intake/db",
+    "@intake/recordings",
     "@intake/types",
     "@intake/ui",
   ],
@@ -117,6 +118,15 @@ const nextConfig = {
             {
               source: "/:path*",
               headers: securityHeaders,
+            },
+            // The doctor's pages: secrets sit after the "#" of these addresses.
+            {
+              source: "/shared/:path*",
+              headers: [
+                { key: "Referrer-Policy", value: "no-referrer" },
+                { key: "X-Robots-Tag", value: "noindex, nofollow" },
+                { key: "Cache-Control", value: "no-store" },
+              ],
             },
           ];
         },

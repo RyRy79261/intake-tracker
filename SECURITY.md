@@ -34,15 +34,58 @@ All API keys are server-side only. No secrets are exposed via `NEXT_PUBLIC_` env
 
 API routes use auth middleware from `src/lib/auth-middleware.ts` to validate the Neon Auth session cookie and check the email whitelist before processing requests.
 
+### Doctor access
+
+The owner can let a doctor without an account read a chosen part of the synced
+data. Code: `src/lib/server/care/`, routes `/api/care/*` (owner, `withAuth`)
+and `/api/shared/*` (doctor).
+
+- **Three things to get in:** a link with 256 random bits after the `#` (never
+  sent to the server by loading the page), the doctor's email with a code, and
+  an emailed link that works once within 10 minutes. The page behind the
+  emailed link needs a click, so a mail scanner cannot use it up.
+- **Wrong tries:** ten in the life of a code, counted in Postgres and taken
+  before the check, so parallel requests cannot get more. Then it locks until
+  the owner sets a new code. One email a minute, ten a day.
+- **Session:** 3 hours, not extended, in a `__Host-` HttpOnly,
+  `SameSite=Strict` cookie. It is not an app login: `withAuth` never accepts
+  it. Every request re-reads the access (revoked, ended, locked, metrics,
+  period), so a revoke works on the next one, and an open page asks once a
+  minute.
+- **A new code, a new email address and a revoke** start the access's next
+  round. Emailed links and sessions carry the round their code was checked in
+  and count only in that one, also when they were being made at that moment.
+- **Two patients, one doctor:** a browser holds one session. The page names the
+  session its record came from in every request, and gets nothing when the
+  cookie belongs to another. Opening a second record ends the first.
+- **What is sent:** `timeline.ts` builds each row from a fixed list of fields
+  of the picked metrics in the picked period. Notes, AI input, device ids and
+  skip reasons are never sent.
+- **Stored:** link, emailed links and sessions as hashes, the code as a keyed
+  hash; name, email and the link that can be copied again are encrypted with
+  the field vault. The access log keeps no IP addresses. The daily clean-up
+  removes used links and old sessions, and an access a year after it ended.
+  Deleting the account, or turning cloud sync back to this device only,
+  deletes all of it.
+- **The doctor's pages** (`src/app/shared/`) have their own root layout with
+  no service worker, no local database and no app providers; they are
+  `noindex`, `no-referrer` and `no-store`. An EKG file the doctor opens is
+  read in the browser and is never uploaded.
+- **The email** goes out through Resend (kept there 30 days, in the US) and
+  holds no health data and no patient name.
+- **Not covered:** someone with the link, the code and the doctor's inbox, and
+  screenshots or printouts made while access was on.
+
 ### PII Sanitization
 
 `sanitizeForAI()` in `src/lib/security.ts` strips emails, phone numbers, and SSN patterns from text before sending to the AI API. Input is also length-limited to 500 characters.
 
 ## Encryption Model
 
-The app encrypts two things itself, both on the server with AES-256-GCM:
-stored AI API keys (`src/lib/key-vault.ts`) and the text of journal entries
-in Neon (`src/lib/server/field-vault.ts`). Everything else relies on HTTPS in
+The app encrypts three things itself, all on the server with AES-256-GCM:
+stored AI API keys (`src/lib/key-vault.ts`), the text of journal entries in
+Neon, and the names, emails and links of doctor access (both
+`src/lib/server/field-vault.ts`). Everything else relies on HTTPS in
 transit and on the storage underneath at rest. There is no PIN-based
 encryption, no encryption on the device and no encrypted backup format.
 
@@ -138,6 +181,9 @@ The auth patterns are designed for future server-side sync:
 | `NEON_AUTH_URL` | Safe | Server only | Neon Auth service endpoint (proxied via `/api/auth/[...path]`) |
 | `DATABASE_URL` | **Secret** | Server only | Neon Postgres connection (Neon Auth + push tables) |
 | `ANTHROPIC_API_KEY` | **Secret** | Server only | AI parse/search/enrich API |
+| `API_KEY_ENCRYPTION_SECRET` | **Secret** | Server only | Key vault, field vault and the hash of doctors' codes |
+| `RESEND_API_KEY` | **Secret** | Server only | Sends the sign-in email of doctor access |
+| `RESEND_FROM_EMAIL` | Safe | Server only | Sender of that email |
 | `ALLOWED_EMAILS` | Safe | Server only | Email whitelist for auth |
 | `NEXT_PUBLIC_APP_VERSION` | Safe | Client | Display version (from package.json) |
 | `NEXT_PUBLIC_GIT_SHA` | Safe | Client | Display git SHA |

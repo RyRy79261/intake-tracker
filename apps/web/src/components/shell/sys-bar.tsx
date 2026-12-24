@@ -51,7 +51,7 @@ export function initialsFor(name: string | null | undefined, email: string | nul
 }
 
 const hbBase =
-  "relative flex h-10 w-[38px] items-center justify-center text-[color:var(--c,currentColor)] " +
+  "relative flex h-10 w-[38px] max-[359px]:w-[33px] items-center justify-center text-[color:var(--c,currentColor)] " +
   "focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring";
 
 /** Active app: a 3px rule under the icon in the app colour. */
@@ -59,7 +59,7 @@ const hbOn = "shadow-[inset_0_-3px_0_var(--c,currentColor)]";
 
 /**
  * Ward Console system bar: logo and title on the left, then the app buttons
- * (Medications with a due-dose pip, Metrics, History), the account avatar and
+ * (Medications with a due-dose pip, Journal, Metrics, History, Care), the account avatar and
  * the Settings gear. The app buttons and the avatar open windows; History
  * opens Metrics on Records; the gear opens the global Settings sheet.
  * Sign-in is still a route. In desktop mode the task strip (Home, a button

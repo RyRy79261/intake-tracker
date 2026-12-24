@@ -19,7 +19,7 @@
 import "server-only";
 import { eq, or, type SQL } from "drizzle-orm";
 import { type PgColumn, type PgTable } from "drizzle-orm/pg-core";
-import { db } from "@intake/db/client";
+import { atomically } from "@/lib/server/atomic";
 import { schemaByTableName, type TableName } from "@intake/db/sync-payload";
 import {
   pushSubscriptions,
@@ -33,10 +33,11 @@ import {
   mcpAccessTokens,
   mcpAuthCodes,
   mcpAuditLog,
+  careContacts,
 } from "@intake/db/schema";
 
 /**
- * FK-safe delete order for the 18 synced tables (children before parents).
+ * FK-safe delete order for the 20 synced tables (children before parents).
  *
  * The inner FKs between synced tables do NOT cascade, so every referencing
  * table must be emptied before the table it points at (audit sync-engine#6):
@@ -90,34 +91,13 @@ export const MIGRATION_CLEANUP_ORDER: TableName[] = SYNCED_DELETION_ORDER.filter
 
 type DeleteStep = { name: string; table: PgTable; where: SQL | undefined };
 
-/**
- * Run a list of deletes as one all-or-nothing unit, in order.
- *
- * Production's Neon HTTP driver has no interactive transactions, but its
- * `batch` runs every statement in a single transaction. The node-postgres
- * driver (integration tests) has no `batch`, so fall back to `transaction`.
- * Either way, a failure part-way through deletes nothing.
- */
+/** Run a list of deletes as one all-or-nothing unit, in order. */
 async function deleteAtomically(
   steps: DeleteStep[],
 ): Promise<Record<string, number>> {
-  const counts = new Array<number>(steps.length).fill(0);
-  const client = db as unknown as {
-    batch?: (queries: unknown[]) => Promise<Array<{ rowCount?: number | null }>>;
-  };
-  if (typeof client.batch === "function") {
-    const results = await client.batch(
-      steps.map((s) => db.delete(s.table).where(s.where)),
-    );
-    results.forEach((r, i) => (counts[i] = r?.rowCount ?? 0));
-  } else {
-    await db.transaction(async (tx) => {
-      for (let i = 0; i < steps.length; i++) {
-        const result = await tx.delete(steps[i]!.table).where(steps[i]!.where);
-        counts[i] = result.rowCount ?? 0;
-      }
-    });
-  }
+  const counts = await atomically((client) =>
+    steps.map((s) => client.delete(s.table).where(s.where)),
+  );
   return Object.fromEntries(steps.map((s, i) => [s.name, counts[i]!]));
 }
 
@@ -144,6 +124,15 @@ function pushDataSteps(userId: string): DeleteStep[] {
     },
     { name: "pushSettings", table: pushSettings, where: eq(pushSettings.userId, userId) },
   ];
+}
+
+/**
+ * Doctor access. Doctors read the cloud copy, so without one there is nothing
+ * to share. Deleting the contacts cascades to the access, its emailed links,
+ * sessions and log.
+ */
+function careSteps(userId: string): DeleteStep[] {
+  return [{ name: "careContacts", table: careContacts, where: eq(careContacts.userId, userId) }];
 }
 
 /** Deletes for account-level data: AI keys, key shares, AI usage, jobs, MCP rows. */
@@ -181,13 +170,14 @@ export async function deleteMigratedData(
 }
 
 /**
- * Feature: "switch back to local-only". Removes the cloud data mirror and push
- * subscriptions; keeps the account, identity, and AI keys.
+ * Feature: "switch back to local-only". Removes the cloud data mirror, push
+ * subscriptions and doctor access; keeps the account, identity, and AI keys.
  */
 export async function wipeCloudData(
   userId: string,
 ): Promise<Record<string, number>> {
   return deleteAtomically([
+    ...careSteps(userId),
     ...syncedDataSteps(userId),
     ...pushDataSteps(userId),
   ]);
@@ -201,6 +191,7 @@ export async function deleteAllUserData(
   userId: string,
 ): Promise<Record<string, number>> {
   return deleteAtomically([
+    ...careSteps(userId),
     ...syncedDataSteps(userId),
     ...pushDataSteps(userId),
     ...accountLevelSteps(userId),

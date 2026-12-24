@@ -2,6 +2,7 @@
   "extends": "@intake/typescript-config/nextjs.json",
   "compilerOptions": {
     "jsx": "react-jsx",
+    "lib": ["dom", "dom.iterable", "dom.asynciterable", "es2023"],
     "paths": {
       "@/*": ["./src/*"]
     }
