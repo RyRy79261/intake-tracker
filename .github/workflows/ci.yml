@@ -140,7 +140,7 @@ jobs:
           cache: 'pnpm'
       - run: pnpm install --frozen-lockfile
       - name: Run tests (Africa/Johannesburg)
-        run: pnpm --filter @intake/web test:tz:sa
+        run: pnpm --filter @intake/web --filter @intake/recordings test:tz:sa
 
   test-tz-de:
     needs: [changes, security]
@@ -155,7 +155,7 @@ jobs:
           cache: 'pnpm'
       - run: pnpm install --frozen-lockfile
       - name: Run tests (Europe/Berlin)
-        run: pnpm --filter @intake/web test:tz:de
+        run: pnpm --filter @intake/web --filter @intake/recordings test:tz:de
 
   build:
     needs: [security]
