@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bytesOf, codes, fixture, named, open, ready, refused, samples, wall } from "./help";
+import { bytesOf, codes, named, open, ready, refused, samples, wall } from "./help";
 import { dcm, dicomFile, joined, makeEdf, makeIshne, makeIshneBeats, type Dcm } from "./make";
 
 const ECG = { label: "ECG", n: 100, value: (r: number, i: number) => r * 100 + i };

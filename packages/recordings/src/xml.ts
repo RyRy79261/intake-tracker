@@ -85,9 +85,12 @@ const local = (name: string) => name.slice(name.indexOf(":") + 1);
 
 /** The name of the outermost element, or null if this is not XML. */
 export function rootName(head: Uint8Array): string | null {
-  const text = decoder(head).decode(head)
-    .replace(/^\uFEFF?\s*/, "").replace(/<\?[\s\S]*?\?>|<!--[\s\S]*?-->|<!DOCTYPE[^>[]*(\[[\s\S]*?\])?\s*>/g, "").trimStart();
-  const m = /^<([A-Za-z_][\w:.-]*)/.exec(text);
+  const text = decoder(head).decode(head);
+  // What may stand before it: spaces, processing instructions, comments and a document type.
+  const before = /[\s\uFEFF]+|<\?[\s\S]*?\?>|<!--[\s\S]*?-->|<!DOCTYPE[^>[]*(?:\[[\s\S]*?\])?\s*>/y;
+  const name = /<([A-Za-z_][\w:.-]*)/y;
+  while (before.test(text)) name.lastIndex = before.lastIndex;
+  const m = name.exec(text);
   return m ? local(m[1]!) : null;
 }
 

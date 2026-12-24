@@ -83,6 +83,6 @@ it("escapes everything put into the layout", () => {
   const html = renderEmail({
     title: "<b>t</b>", paragraphs: ["<i>p</i>"], button: { text: "<u>b</u>", url: 'https://x/"><script>' }, afterButton: ["&"], footer: "'f'",
   });
-  expect(html).not.toMatch(/<b>|<i>|<u>|<script/);
+  expect(html).not.toMatch(/<b>|<i>|<u>|<script/i);
   expect(buildSignInEmail(URL_).subject).toBe("Your link to the shared record");
 });
