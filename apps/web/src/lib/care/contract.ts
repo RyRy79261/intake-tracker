@@ -7,6 +7,8 @@ import { METRIC_KEYS, inOrder, type MetricCounts, type MetricKey } from "@/lib/c
 
 export const MAX_TRIES = 10;
 export const CODE_MIN = 6;
+/** How long a doctor can read after opening the emailed link. */
+export const SESSION_HOURS = 3;
 
 /** The code as it is compared: capitals, spaces and dashes do not matter. */
 export const normalCode = (code: string): string =>

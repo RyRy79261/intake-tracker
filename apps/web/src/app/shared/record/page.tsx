@@ -128,7 +128,8 @@ export default function SharedRecordPage() {
       wide
       side={
         <>
-          {period}. Session ends in {minutes} min
+          {period}. Session ends in {minutes >= 60 && `${Math.floor(minutes / 60)} h `}
+          {minutes % 60} min
           <button type="button" className="print:hidden" onClick={() => void signOut()}>
             Sign out
           </button>

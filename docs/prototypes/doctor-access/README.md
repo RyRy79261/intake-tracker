@@ -5,7 +5,7 @@ Status: phases 1 and 2 are built. Phases 3 and 4 are a proposal. The clickable m
 ## In short
 
 - A new app window called **Care**. First tab: **Doctors**, where you give a doctor timed access to chosen parts of your data. Results, letters and recordings become more tabs later.
-- The doctor needs no account: your link, plus their email, plus a code from you. That gets them an emailed link that opens a one-hour session.
+- The doctor needs no account: your link, plus their email, plus a code from you. That gets them an emailed link that opens a 3-hour session.
 - They see your log in time order. A second view, Lanes, plots the same entries along a time axis.
 - Phase 1 stores no files. It needs one new outside service, Resend.
 
@@ -60,7 +60,7 @@ You                         Doctor                         Server
 | Emailed link | Works once, for 10 minutes. At most one a minute, ten a day | |
 | Opening it | The page shows a button; only the button uses up the link | [Mail scanners open links](https://supabase.com/docs/guides/auth/auth-email-templates) and would burn it |
 | Where it signs in | Only the browser that opened the email. The tab that asked stays signed out | Otherwise a thief with link and code could wait for the doctor to click |
-| Session | 60 minutes from sign-in, not extended. Host-only, HttpOnly, SameSite=Strict cookie, holding a random token stored as a hash | |
+| Session | 3 hours from sign-in, not extended. Host-only, HttpOnly, SameSite=Strict cookie, holding a random token stored as a hash | |
 | Two patients | One browser holds one record. Opening another ends the first, and its tab closes the record | Two patients' logs can never mix |
 | Every request | Server re-checks: not revoked, not expired, not locked, and which data is allowed | Revoking works on the next request |
 

@@ -7,6 +7,7 @@
  */
 import "server-only";
 import { appendFile } from "node:fs/promises";
+import { SESSION_HOURS } from "@/lib/care/contract";
 import { renderEmail } from "@/lib/server/care/email-layout";
 
 const RESEND_URL = "https://api.resend.com/emails";
@@ -21,7 +22,8 @@ const captureFile = (): string | null => (process.env.VERCEL ? null : (process.e
 export const isEmailReady = (): boolean =>
   captureFile() !== null || Boolean(process.env.RESEND_API_KEY && process.env.RESEND_FROM_EMAIL);
 
-const INTRO = "Open it with the button below. You can then read it for one hour.";
+const READ = `You can then read it for ${SESSION_HOURS} hours`;
+const INTRO = `Open it with the button below. ${READ}.`;
 const LIMITS =
   "The link works once and stops working in 10 minutes. If it has run out, ask for a new one with the same email and code.";
 const NOT_YOU = "If you did not ask for this, ignore this email.";
@@ -31,7 +33,7 @@ export function buildSignInEmail(url: string): { subject: string; text: string; 
   const title = "The record you asked for is ready";
   return {
     subject: "Your link to the shared record",
-    text: [title + ".", `Open it here. You can then read it for one hour:\n${url}`, LIMITS, NOT_YOU, `Intake Tracker\n${FOOTER}`].join(
+    text: [title + ".", `Open it here. ${READ}:\n${url}`, LIMITS, NOT_YOU, `Intake Tracker\n${FOOTER}`].join(
       "\n\n",
     ),
     html: renderEmail({

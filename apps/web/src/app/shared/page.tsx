@@ -2,7 +2,7 @@
 
 import { useState, useSyncExternalStore, type FormEvent } from "react";
 import { AccessEnded, SharedFrame } from "@/components/shared-record/frame";
-import type { SignInAnswer } from "@/lib/care/contract";
+import { SESSION_HOURS, type SignInAnswer } from "@/lib/care/contract";
 import { FAILED, callShared, secretInAddress } from "@/lib/care/shared-api";
 
 const onHash = (changed: () => void) => {
@@ -72,7 +72,7 @@ export default function SharedSignInPage() {
           <h2>Check your email</h2>
           <p>
             We sent a link to <b className="font-semibold">{email.trim()}</b>. It works once and stops working in 10 minutes. The record then
-            stays open for one hour.
+            stays open for {SESSION_HOURS} hours.
           </p>
           <p className="sr-mut">Nothing there after a minute? Look in the spam folder, then ask for a new one.</p>
           <button type="button" onClick={() => setAnswer(null)}>

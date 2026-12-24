@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { AccessEnded, SharedFrame } from "@/components/shared-record/frame";
-import type { OpenAnswer } from "@/lib/care/contract";
+import { SESSION_HOURS, type OpenAnswer } from "@/lib/care/contract";
 import { FAILED, callShared, secretInAddress } from "@/lib/care/shared-api";
 
 /**
@@ -38,7 +38,7 @@ export default function SharedOpenPage() {
         ) : (
           <>
             <h2>The record is ready</h2>
-            <p>You can read it for one hour. Nothing is stored on this computer.</p>
+            <p>You can read it for {SESSION_HOURS} hours. Nothing is stored on this computer.</p>
             <p className="sr-err" role="alert">
               {problem}
             </p>

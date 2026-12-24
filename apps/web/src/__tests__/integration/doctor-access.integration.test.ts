@@ -208,7 +208,7 @@ describe("signing in", () => {
     expect(header).toMatch(/HttpOnly/i);
     expect(header).toMatch(/Secure/i);
     expect(header).toMatch(/SameSite=strict/i);
-    expect(header).toMatch(/Max-Age=3600/i);
+    expect(header).toMatch(/Max-Age=10800/i);
     const { body } = await read(cookie);
     expect(body.rows.map((r) => r.title).sort()).toEqual(["81.4 kg", "Heart pounding"]);
     expect(body.sessionEndsAt).toBe(Date.now() + HOUR);
@@ -340,11 +340,11 @@ describe("the emailed link", () => {
 });
 
 describe("a session", () => {
-  it("ends after an hour, however much it is used", async () => {
+  it("ends after three hours, however much it is used", async () => {
     const { link } = await add();
     const cookie = await enter(link);
     for (let i = 0; i < 5; i++) {
-      tick(11 * MIN);
+      tick(35 * MIN);
       expect((await read(cookie)).status).toBe(200);
     }
     tick(5 * MIN);

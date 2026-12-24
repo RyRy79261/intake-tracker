@@ -140,7 +140,7 @@ export default function PrivacyPolicyPage() {
         <p>
           With cloud sync on, you can give a doctor access to a period and to
           the metrics you pick. The doctor needs a link and a code from you and
-          a sign-in email, then can read those logs for an hour at a time, from
+          a sign-in email, then can read those logs for 3 hours at a time, from
           our server. They see the entries as you logged them, including the
           words of your journal if you picked it, but not your notes. You can
           revoke access at any time; that cannot undo what was already read,

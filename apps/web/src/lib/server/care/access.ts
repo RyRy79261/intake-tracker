@@ -3,12 +3,12 @@ import "server-only";
 import { db } from "@intake/db/client";
 import type { shareGrants } from "@intake/db/schema";
 import { shareLog } from "@intake/db/schema";
-import type { AccessStatus, LogEvent } from "@/lib/care/contract";
+import { SESSION_HOURS, type AccessStatus, type LogEvent } from "@/lib/care/contract";
 
 export type Grant = typeof shareGrants.$inferSelect;
 
 export const EMAIL_LINK_MS = 10 * 60_000;
-export const SESSION_MS = 60 * 60_000;
+export const SESSION_MS = SESSION_HOURS * 3_600_000;
 
 export function accessStatus(
   g: Pick<Grant, "revokedAt" | "expiresAt" | "lockedAt">,

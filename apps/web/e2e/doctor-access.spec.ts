@@ -174,16 +174,16 @@ test("revoking clears the record from a page that is being read", async ({ page,
   await expect(doctor.getByRole("heading", { name: "This access has ended" })).toBeVisible();
 });
 
-test("the record closes by itself after an hour, and when the doctor signs out", async ({ page, care, doctor, email }) => {
+test("the record closes by itself after three hours, and when the doctor signs out", async ({ page, care, doctor, email }) => {
   const link = await giveAccess(page, care, email, ["Journal"]);
   await doctor.clock.install();
   await signIn(doctor, link, email);
-  await expect(doctor.getByText(/Session ends in (60|59) min/)).toBeVisible();
-  await doctor.clock.fastForward(61 * 60_000);
+  await expect(doctor.getByText(/Session ends in (3 h 0|2 h 59) min/)).toBeVisible();
+  await doctor.clock.fastForward(181 * 60_000);
   await expect(doctor.getByRole("heading", { name: "You are signed out" })).toBeVisible();
   await expect(doctor.getByText("Heart pounding")).toHaveCount(0);
 
-  // On the server the hour is not over yet.
+  // On the server the three hours are not over yet.
   await doctor.clock.setSystemTime(new Date());
   await doctor.reload();
   await expect(doctor.getByText("Heart pounding")).toBeVisible();

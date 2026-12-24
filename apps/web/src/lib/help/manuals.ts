@@ -551,7 +551,7 @@ export const MANUALS: Manual[] = [
       },
       {
         heading: "What the doctor does",
-        body: "They open the link and enter their email and the code. An email brings a second link, which works once within 10 minutes. After that they can read for an hour, then sign in the same way again.\n\nThe log is in time order, and they can jump to a time, filter by metric and print. On a wider screen, Lanes puts the entries on a time axis. There they can open an EKG file from their own computer behind your entries. The file is not uploaded.",
+        body: "They open the link and enter their email and the code. An email brings a second link, which works once within 10 minutes. After that they can read for 3 hours, then sign in the same way again.\n\nThe log is in time order, and they can jump to a time, filter by metric and print. On a wider screen, Lanes puts the entries on a time axis. There they can open an EKG file from their own computer behind your entries. The file is not uploaded.",
       },
       {
         heading: "If you wear a heart monitor",

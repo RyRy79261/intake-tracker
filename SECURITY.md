@@ -47,7 +47,7 @@ and `/api/shared/*` (doctor).
 - **Wrong tries:** ten in the life of a code, counted in Postgres and taken
   before the check, so parallel requests cannot get more. Then it locks until
   the owner sets a new code. One email a minute, ten a day.
-- **Session:** 60 minutes, not extended, in a `__Host-` HttpOnly,
+- **Session:** 3 hours, not extended, in a `__Host-` HttpOnly,
   `SameSite=Strict` cookie. It is not an app login: `withAuth` never accepts
   it. Every request re-reads the access (revoked, ended, locked, metrics,
   period), so a revoke works on the next one, and an open page asks once a

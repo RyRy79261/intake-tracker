@@ -1,5 +1,5 @@
 /**
- * The doctor's side: link + email + code -> an emailed link -> one hour.
+ * The doctor's side: link + email + code -> an emailed link -> a session.
  *
  * Every step reads the access again, so a revoke, an end date, a lock or a new
  * code counts from the next request on. What a doctor may see is only ever
