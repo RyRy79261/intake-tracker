@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.53.0](https://github.com/RyRy79261/intake-tracker/compare/v1.52.0...v1.53.0) (2026-12-24)
+
+
+### Features
+
+* **care:** EKG views for the doctor, one entry per meal, and a new sign-in email ([#506](https://github.com/RyRy79261/intake-tracker/issues/506)) ([9633de9](https://github.com/RyRy79261/intake-tracker/commit/9633de952242401321acffb7005eb8f49320c5fa))
+
 ## [1.52.0](https://github.com/RyRy79261/intake-tracker/compare/v1.51.0...v1.52.0) (2026-12-24)
 
 
