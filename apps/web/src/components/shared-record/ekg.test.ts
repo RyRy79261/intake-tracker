@@ -90,7 +90,7 @@ describe("an EKG file", () => {
     const [ekg, now] = await opened(recording("12.01.27", { leads: 2 }));
     // The four leads that follow from I and II are offered, switched off.
     expect(now().series.filter((s) => s.name.endsWith("(calculated)"))).toHaveLength(4);
-    expect(now().on).toHaveLength(3);
+    expect(now().on).toHaveLength(2);
     await vi.waitFor(() => expect(Object.keys(now().outlines)).toHaveLength(2));
     const second = now().series[2]!.id;
     const read = now().outlines[second];
@@ -109,8 +109,8 @@ describe("an EKG file", () => {
       channels: [channel("I"), channel("II"), channel("III", { origin: "derived" }), channel("V1"), channel("V2"), channel("x", { kind: "motion" }), channel("t", { kind: "other" })],
     } as unknown as RecordingInfo;
     const { series, on } = seriesOf(info);
-    expect(series.map((s) => s.name)).toEqual(["Heart rate", "EKG II", "EKG I", "EKG III (calculated)", "EKG V1", "EKG V2", "Movement"]);
-    expect(on).toEqual(["rate", "lead II", "lead I", "lead V1", "motion"]);
+    expect(series.map((s) => s.name)).toEqual(["Heart rate", "II", "I", "III (calculated)", "V1", "V2", "Movement"]);
+    expect(on).toEqual(["lead II", "lead I", "lead V1"]);
   });
 
   it("adds up movement in all directions, and keeps a gap a gap", () => {

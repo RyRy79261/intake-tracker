@@ -49,12 +49,15 @@ export interface Trace {
   z: Float32Array;
 }
 
-/** One thing the recorder wrote, with its own button above the chart. */
+/** What the chart shows. One at a time: beats a minute, millivolts and movement have no scale in common. */
+export type View = "rate" | "lead" | "motion";
+
+/** One thing the recorder wrote, or that follows from it. */
 export interface Series {
   /** "rate", "motion", or the id of a lead. */
   id: string;
   name: string;
-  kind: "rate" | "lead" | "motion";
+  kind: View;
   /** The channels it is read from. */
   channels: readonly string[];
 }
@@ -73,7 +76,8 @@ export interface OpenEkg {
   /** The main lead, with the heart rate filled in from the other leads where it is not clear. */
   overview: Overview;
   series: readonly Series[];
-  /** The ids of the series that are switched on. */
+  view: View;
+  /** The ids of the leads that are switched on. */
   on: readonly string[];
   /** The outlines read so far, by series id. */
   outlines: Readonly<Record<string, Outline>>;
@@ -124,7 +128,9 @@ export function toMarks(markers: readonly Marker[]): EkgMark[] {
     });
 }
 
-/** More leads than this at once hide each other: the rest starts switched off. */
+export const VIEWS: Record<View, string> = { rate: "Heart rate", lead: "EKG", motion: "Movement" };
+
+/** With more leads than this each strip is too low to read: the rest starts switched off. */
 const LEADS_ON = 3;
 
 export function seriesOf({ channels, mainChannel }: RecordingInfo): { series: Series[]; on: string[] } {
@@ -132,17 +138,17 @@ export function seriesOf({ channels, mainChannel }: RecordingInfo): { series: Se
   const motion = channels.filter((c) => c.kind === "motion").map((c) => c.id);
   const calculated = (c: Channel) => c.origin === "derived" || c.origin === "rebuilt";
   const series: Series[] = [
-    { id: "rate", name: "Heart rate", kind: "rate", channels: [] },
+    { id: "rate", name: VIEWS.rate, kind: "rate", channels: [] },
     ...leads.map((c): Series => ({
       id: `lead ${c.id}`,
-      name: `EKG${leads.length > 1 ? ` ${c.label || c.id}` : ""}${calculated(c) ? " (calculated)" : ""}`,
+      name: `${c.label || c.id}${calculated(c) ? " (calculated)" : ""}`,
       kind: "lead",
       channels: [c.id],
     })),
-    ...(motion.length ? [{ id: "motion", name: "Movement", kind: "motion", channels: motion } as const] : []),
+    ...(motion.length ? [{ id: "motion", name: VIEWS.motion, kind: "motion", channels: motion } as const] : []),
   ];
   const first = leads.filter((c) => c.id === mainChannel || !calculated(c)).slice(0, LEADS_ON).map((c) => `lead ${c.id}`);
-  return { series, on: ["rate", ...first, ...(motion.length ? ["motion"] : [])] };
+  return { series, on: first };
 }
 
 /** How much the wearer moved: the swing of all directions together, from zero up. */
@@ -262,6 +268,7 @@ export class Ekg {
           info: recording.info,
           overview,
           ...seriesOf(recording.info),
+          view: "rate",
           outlines: { [`lead ${overview.channel}`]: { ...overview, height: usualHeight(overview) } },
           marks: toMarks(markers),
           beats: beatSets,
@@ -285,7 +292,11 @@ export class Ekg {
     return this.open(this.files, { ...this.answers, ...more });
   }
 
-  /** Switch a series on or off. */
+  show(view: View): void {
+    if (this.state.status === "open") this.set({ ...this.state, view });
+  }
+
+  /** Switch a lead on or off. */
   toggle(id: string): void {
     const { state } = this;
     if (state.status !== "open") return;
@@ -293,13 +304,13 @@ export class Ekg {
     void this.fill();
   }
 
-  /** Reads what is switched on and not read yet, one after the other, while the rest can be used. */
+  /** Reads the leads that are switched on and the movement, one after the other, while the rest can be used. */
   private async fill(): Promise<void> {
     const { recording, halt } = this;
     if (this.filling || !recording || !halt) return;
     this.filling = true;
     const missing = () =>
-      this.state.status === "open" ? this.state.series.find((s) => s.kind !== "rate" && isOn(this.state, s.id) && !hasOutline(this.state, s.id)) : undefined;
+      this.state.status === "open" ? this.state.series.find((s) => (s.kind === "motion" || isOn(this.state, s.id)) && !hasOutline(this.state, s.id)) : undefined;
     try {
       for (let next = missing(); next; next = missing()) {
         const read: Overview[] = [];

@@ -312,13 +312,17 @@
   gap: 12px;
   padding: 8px 14px;
 }
-.sr-series {
+.sr-series,
+.sr-leads {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
+}
+.sr-series {
+  gap: 6px 20px;
   padding: 0 14px 8px;
 }
-.sr-series button {
+.sr-leads button {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -326,17 +330,17 @@
   font-size: 0.875rem;
   color: var(--sr-mut);
 }
-.sr-series button::before {
+.sr-leads button::before {
   content: "";
   width: 12px;
   height: 12px;
   border: 2px solid var(--c);
 }
-.sr-series button[aria-pressed="true"] {
+.sr-leads button[aria-pressed="true"] {
   border-color: var(--c);
   color: hsl(var(--fg));
 }
-.sr-series button[aria-pressed="true"]::before {
+.sr-leads button[aria-pressed="true"]::before {
   background: var(--c);
 }
 .sr-readout {
@@ -409,7 +413,7 @@
   position: absolute;
   left: 14px;
   top: 36px;
-  color: hsl(var(--bp));
+  color: var(--sr-mut);
 }
 .sr-axis i {
   position: absolute;
@@ -417,6 +421,34 @@
   transform: translateY(-50%);
   font: 0.8125rem var(--font-plex-mono), monospace;
   color: hsl(var(--bp));
+}
+.sr-axis em {
+  position: absolute;
+  left: 14px;
+  right: 8px;
+  transform: translateY(-50%);
+  font-style: normal;
+  font-weight: 600;
+}
+.sr-scale {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  padding: 2px 8px;
+  font: 0.8125rem var(--font-plex-mono), monospace;
+  color: var(--sr-mut);
+  background: hsl(var(--bg));
+  pointer-events: none;
+}
+.sr-far {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  color: var(--sr-mut);
 }
 .sr-lanes {
   position: relative;
@@ -605,7 +637,7 @@
 }
 .sr-card > div button {
   min-height: 36px;
-  margin-top: 10px;
+  margin: 10px 8px 0 0;
   font-size: 0.875rem;
 }
 

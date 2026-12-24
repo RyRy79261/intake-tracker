@@ -1,7 +1,7 @@
-/** Draws the chart above the lanes: everything the recorder wrote that is switched on, in one picture at every zoom. */
+/** Draws the chart above the lanes: the heart rate, the beats on EKG paper or the movement, each on its own scale. */
 import { leadsOn, type OpenEkg, type Outline } from "@/components/shared-record/ekg";
 
-/** Below this many seconds on screen the samples themselves are drawn. */
+/** With more seconds than this on screen single beats cannot be told apart, and the EKG is not drawn. */
 export const CLOSE_UP_SEC = 125;
 
 export interface TraceColors {
@@ -74,6 +74,53 @@ export const hasSamples = (ekg: OpenEkg, fromSec: number, toSec: number): boolea
 /** The place of a lead's colour among all leads, so switching one off never recolours another. */
 export const leadIndex = ({ series }: OpenEkg, id: string): number => series.filter((s) => s.kind === "lead").findIndex((s) => s.id === id);
 
+/** The grid behind the beats, and the height of a millivolt on it. */
+export interface Paper {
+  /** Pixels per unit of the lead. */
+  perUnit: number;
+  /** Pixels between two lines: across for time, down for height. Small lines are left out when they would touch. */
+  small: { sec: number; px: number } | null;
+  big: { sec: number; px: number };
+  /** Where the zero line of each lead that is switched on sits, from the top. */
+  zero: readonly number[];
+  text: string;
+}
+
+const SMALL_BOX_SEC = 0.04;
+/**
+ * EKG paper runs at 25 mm a second with 10 mm to the millivolt, so a small box is 0.04 s and 0.1 mV and is square.
+ * The chart keeps that shape at any width. Beats too tall for their strip get half the height, as on a real recorder.
+ */
+export function paperOf(ekg: OpenEkg, width: number, height: number, spanSec: number): Paper {
+  const leads = leadsOn(ekg);
+  const band = height / Math.max(1, leads.length);
+  const tallest = Math.max(1e-9, ...leads.map((l) => ekg.outlines[l.id]?.height ?? 0));
+  const micro = leads.every((l) => ekg.info.channels.find((c) => c.id === l.channels[0])?.unit === "uV");
+  const zeros = (line: number) => leads.map((_, i) => Math.max(1, Math.round((band * (i + 0.62)) / line)) * line);
+  const box = (width / spanSec) * SMALL_BOX_SEC;
+  if (!micro) {
+    const line = box * 5 >= 6 ? 5 * SMALL_BOX_SEC : 1;
+    const px = (width / spanSec) * line;
+    return { perUnit: (band * 0.6) / tallest, small: null, big: { sec: line, px: 0 }, zero: zeros(1), text: px >= 6 ? `Lines every ${line} s. The file does not say how high a millivolt is.` : "" };
+  }
+  if (box >= 2) {
+    let mv = 0.1;
+    while ((tallest / 1000 / mv) * box > band * 0.8 && mv < 3) mv *= 2;
+    const [small, big] = [mv, mv * 5].map((v) => String(Number(v.toFixed(2))));
+    return {
+      perUnit: box / mv / 1000,
+      small: { sec: SMALL_BOX_SEC, px: box },
+      big: { sec: SMALL_BOX_SEC * 5, px: box * 5 },
+      zero: zeros(box * 5),
+      text: `Small box 0.04 s, ${small} mV. Large box 0.2 s, ${big} mV.`,
+    };
+  }
+  // Further out the boxes would touch: lines at every second and millivolt.
+  const perMv = Math.min(60, (band * 0.6) / (tallest / 1000));
+  const mv = [1, 2, 5, 10].find((v) => v * perMv >= 14) ?? 20;
+  return { perUnit: perMv / 1000, small: null, big: { sec: 1, px: mv * perMv }, zero: zeros(1), text: `Lines every 1 s and ${mv} mV.` };
+}
+
 export function drawTrace(
   g: CanvasRenderingContext2D,
   width: number,
@@ -84,111 +131,105 @@ export function drawTrace(
   color: TraceColors,
 ): void {
   if (!ekg.clock || !(width > 0)) return;
-  const { outlines, raw } = ekg;
   const s0 = ekg.clock.toElapsed(from);
-  const s1 = ekg.clock.toElapsed(to);
-  const span = s1 - s0;
-  const xOf = (sec: number) => ((sec - s0) / span) * width;
+  const span = ekg.clock.toElapsed(to) - s0;
+  if (ekg.view === "rate") {
+    drawGrid(g, width, height, ekg, color);
+    drawHeartRate(g, width, height, ekg, s0, span, color);
+  } else if (ekg.view === "motion") {
+    if (ekg.outlines.motion) drawMovement(g, width, height, ekg.outlines.motion, s0, span, color);
+  } else if (span <= CLOSE_UP_SEC) drawBeats(g, width, height, ekg, s0, span, color);
+  g.globalAlpha = 1;
+}
 
-  // One upright line per pixel. A pixel without any sample stays empty, so a
-  // pause of the recorder looks like a pause.
-  const columns = (low: Float32Array, high: Float32Array, step: number, start: number, mid: number, scale: number) => {
-    g.beginPath();
-    for (let x = 0; x < width; x++) {
-      const a = s0 + (x / width) * span - start;
-      const z = s0 + ((x + 1) / width) * span - start;
-      if (z < 0) continue;
-      let i = Math.max(0, Math.floor(a / step));
-      if (i >= low.length) break;
-      const end = Math.min(low.length, Math.max(i + 1, Math.floor(z / step)));
-      let p = 0;
-      let q = 0;
-      let n = 0;
-      // The middle of the cells, not the extremes: over minutes one jolt would hide every beat.
-      for (; i < end; i++) {
-        if (Number.isNaN(low[i]!)) continue;
-        p += low[i]!;
-        q += high[i]!;
-        n++;
-      }
-      if (!n) continue;
-      g.moveTo(x + 0.5, Math.max(0, mid - (q / n) * scale));
-      g.lineTo(x + 0.5, Math.min(height, mid - (p / n) * scale) + 0.7);
+/** One upright line per pixel. A pixel without any sample stays empty, so a pause of the recorder looks like a pause. */
+function drawMovement(g: CanvasRenderingContext2D, width: number, height: number, { cellSec, max, height: usual }: Outline, s0: number, span: number, color: TraceColors): void {
+  g.lineWidth = 1;
+  g.globalAlpha = 0.8;
+  g.strokeStyle = color.motion;
+  g.beginPath();
+  for (let x = 0; x < width; x++) {
+    const z = s0 + ((x + 1) / width) * span;
+    if (z < 0) continue;
+    let i = Math.max(0, Math.floor((s0 + (x / width) * span) / cellSec));
+    if (i >= max.length) break;
+    const end = Math.min(max.length, Math.max(i + 1, Math.floor(z / cellSec)));
+    let sum = 0;
+    let n = 0;
+    for (; i < end; i++) {
+      if (Number.isNaN(max[i]!)) continue;
+      sum += max[i]!;
+      n++;
     }
+    if (!n) continue;
+    g.moveTo(x + 0.5, Math.max(0, height - 0.7 - (sum / n / usual) * height * 0.6));
+    g.lineTo(x + 0.5, height);
+  }
+  g.stroke();
+}
+
+function drawBeats(g: CanvasRenderingContext2D, width: number, height: number, ekg: OpenEkg, s0: number, span: number, color: TraceColors): void {
+  const leads = leadsOn(ekg);
+  if (!leads.length) return;
+  const s1 = s0 + span;
+  const xOf = (sec: number) => ((sec - s0) / span) * width;
+  const paper = paperOf(ekg, width, height, span);
+  const lines = (sec: number, px: number, alpha: number) => {
+    g.globalAlpha = alpha;
+    g.beginPath();
+    // Counted from the start of the recording, so the grid moves with the beats.
+    for (let i = Math.ceil(s0 / sec); i * sec <= s1; i++) {
+      g.moveTo(xOf(i * sec), 0);
+      g.lineTo(xOf(i * sec), height);
+    }
+    if (px)
+      for (let y = paper.zero[0]! % px; y <= height; y += px) {
+        g.moveTo(0, y);
+        g.lineTo(width, y);
+      }
     g.stroke();
   };
-
-  const showRate = ekg.on.includes("rate");
-  const motion: Outline | undefined = ekg.on.includes("motion") ? outlines.motion : undefined;
-  const leads = leadsOn(ekg);
-  if (showRate) drawGrid(g, width, height, ekg, color);
-
+  g.strokeStyle = color.grid;
   g.lineWidth = 1;
-  if (motion) {
-    // Along the bottom, or the whole height when it is alone.
-    const room = leads.length || showRate ? height * 0.24 : height * 0.9;
-    g.globalAlpha = 0.6;
-    g.strokeStyle = color.motion;
-    columns(motion.min, motion.max, motion.cellSec, 0, height, room / motion.height);
-  }
+  if (paper.small) lines(paper.small.sec, paper.small.px, 0.35);
+  if ((paper.big.sec / span) * width >= 6) lines(paper.big.sec, paper.big.px, 1);
 
-  // Each lead has a band of its own, so two leads never cover each other.
-  const floor = height * (motion && leads.length ? 0.82 : 1);
-  const band = floor / Math.max(1, leads.length);
-  const closeUp = span <= CLOSE_UP_SEC;
+  const { raw } = ekg;
+  if (!raw || !hasSamples(ekg, s0, s1)) return;
+  g.globalAlpha = 1;
+  g.lineWidth = 1.5;
   leads.forEach((lead, i) => {
-    const outline = outlines[lead.id];
-    if (!outline) return;
-    const mid = band * (i + 0.7);
-    const scale = (band * 0.55) / outline.height;
-    const traces = closeUp && raw && hasSamples(ekg, s0, s1) ? raw.traces[lead.id] : undefined;
-    g.save();
-    g.beginPath();
-    g.rect(0, band * i, width, band);
-    g.clip();
+    const mid = paper.zero[i]!;
     g.strokeStyle = color.leads[leadIndex(ekg, lead.id) % color.leads.length]!;
-    if (!traces) {
-      g.globalAlpha = showRate ? 0.4 : 0.75;
-      columns(outline.min, outline.max, outline.cellSec, 0, mid, scale);
-    } else {
-      g.globalAlpha = 0.9;
-      for (const { startSec, rate, z } of traces) {
-        if (startSec > s1 || startSec + z.length / rate < s0) continue;
-        g.lineWidth = 1.3;
-        g.beginPath();
-        let drawing = false;
-        const end = Math.min(z.length, Math.ceil((s1 - startSec) * rate) + 1);
-        for (let k = Math.max(0, Math.floor((s0 - startSec) * rate)); k < end; k++) {
-          const v = z[k]!;
-          if (Number.isNaN(v)) {
-            drawing = false;
-            continue;
-          }
-          const x = xOf(startSec + k / rate);
-          if (drawing) g.lineTo(x, mid - v * scale);
-          else g.moveTo(x, mid - v * scale);
-          drawing = true;
+    for (const { startSec, rate, z } of raw.traces[lead.id]!) {
+      if (startSec > s1 || startSec + z.length / rate < s0) continue;
+      g.beginPath();
+      let drawing = false;
+      const end = Math.min(z.length, Math.ceil((s1 - startSec) * rate) + 1);
+      for (let k = Math.max(0, Math.floor((s0 - startSec) * rate)); k < end; k++) {
+        const v = z[k]!;
+        if (Number.isNaN(v)) {
+          drawing = false;
+          continue;
         }
-        g.stroke();
+        const x = xOf(startSec + k / rate);
+        if (drawing) g.lineTo(x, mid - v * paper.perUnit);
+        else g.moveTo(x, mid - v * paper.perUnit);
+        drawing = true;
       }
+      g.stroke();
     }
-    g.restore();
   });
 
-  if (closeUp && leads.length) {
-    // The file's own names for beats that are not ordinary.
-    g.globalAlpha = 1;
-    g.fillStyle = color.mark;
-    g.font = color.font;
-    g.textAlign = "center";
-    for (const { atSec, code, codes } of ekg.beats)
-      for (let i = lowerBound(atSec, s0); i < atSec.length && atSec[i]! < s1; i++) {
-        const name = codes[code[i]!]!;
-        if (name !== "N") g.fillText(name, xOf(atSec[i]!), height - 6);
-      }
-  }
-  if (showRate) drawHeartRate(g, width, height, ekg, s0, span, color);
-  g.globalAlpha = 1;
+  // The file's own names for beats that are not ordinary.
+  g.fillStyle = color.mark;
+  g.font = color.font;
+  g.textAlign = "center";
+  for (const { atSec, code, codes } of ekg.beats)
+    for (let i = lowerBound(atSec, s0); i < atSec.length && atSec[i]! < s1; i++) {
+      const name = codes[code[i]!]!;
+      if (name !== "N") g.fillText(name, xOf(atSec[i]!), 16);
+    }
 }
 
 function drawGrid(g: CanvasRenderingContext2D, width: number, height: number, ekg: OpenEkg, color: TraceColors): void {

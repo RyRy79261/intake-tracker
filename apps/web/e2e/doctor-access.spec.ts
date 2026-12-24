@@ -265,12 +265,17 @@ test("an EKG file is drawn above the lanes and never leaves the computer", async
   const lanes = doctor.getByTestId("lanes");
   await expect(lanes.getByRole("button", { name: "EKG marks, Mon 12 Jan, 14:30:00, Button pressed" })).toBeVisible();
 
-  // Everything in the file is in one chart, each with its own button, and entries say what they are.
-  const shown = doctor.getByRole("group", { name: "Shown from the EKG file" });
-  await expect(shown.getByRole("button", { pressed: true })).toHaveText(["Heart rate", "EKG"]);
-  await shown.getByRole("button", { name: "EKG" }).click();
-  await expect(shown.getByRole("button", { pressed: true })).toHaveText(["Heart rate"]);
-  await shown.getByRole("button", { name: "EKG" }).click();
+  // One view at a time, each on its own scale. The EKG opens close up, on EKG paper; going back restores the time shown.
+  const views = doctor.getByRole("group", { name: "View of the EKG file" });
+  const all = doctor.getByRole("button", { name: "All", exact: true });
+  const wide = await all.getAttribute("aria-pressed");
+  await expect(views.getByRole("button", { pressed: true })).toHaveText(["Heart rate"]);
+  await views.getByRole("button", { name: "EKG" }).click();
+  await expect(views.getByRole("button", { pressed: true })).toHaveText(["EKG"]);
+  await expect(doctor.getByRole("button", { name: "10 s", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(lanes.getByText("Small box 0.04 s, 0.1 mV.")).toBeVisible();
+  await views.getByRole("button", { name: "Heart rate" }).click();
+  await expect(all).toHaveAttribute("aria-pressed", wide!);
   await expect(doctor.getByText("Heart rate 60 to 120 bpm here")).toBeVisible();
   await expect(lanes.locator(".sr-tag", { hasText: "138/84 mmHg" })).toBeVisible();
 
@@ -290,7 +295,7 @@ test("an EKG file is drawn above the lanes and never leaves the computer", async
   expect(await kept.locator("> div").evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
 
   // Close up the samples are drawn, and dragging moves the time.
-  await doctor.getByRole("button", { name: "10 s", exact: true }).click();
+  await kept.getByRole("button", { name: "Show the EKG" }).click();
   const ticks = lanes.locator(".sr-ticks");
   await expect(ticks).toContainText("14:29:01");
   await expect

@@ -15,8 +15,8 @@ import {
 } from "react";
 import type { TimelineRow } from "@/lib/care/contract";
 import { METRICS, METRIC_KEYS, type MetricKey } from "@/lib/care/metrics";
-import { heartRateAt, leadsOn, type Ekg, type OpenEkg, type Series } from "@/components/shared-record/ekg";
-import { CLOSE_UP_SEC, drawTrace, hasSamples, leadIndex, rateRange, rateScale, rateY, type TraceColors } from "@/components/shared-record/trace";
+import { VIEWS, heartRateAt, leadsOn, type Ekg, type OpenEkg, type Series, type View } from "@/components/shared-record/ekg";
+import { CLOSE_UP_SEC, drawTrace, hasSamples, leadIndex, paperOf, rateRange, rateScale, rateY, type TraceColors } from "@/components/shared-record/trace";
 import { DAY, HOUR, MIN, SEC, axisTicks, clock, dayKey, dayText, lengthText, momentText, offsetMs, zoneName } from "@/components/shared-record/time";
 
 /** What is on screen: from, to (Unix ms). Null is everything. */
@@ -92,6 +92,7 @@ export function Lanes({ rows, zone, ekg, open, found, span, onSpan, pinned, onPi
   const canvas = useRef<HTMLCanvasElement>(null);
   const cards = useRef<HTMLDivElement>(null);
   const drag = useRef<{ x: number; span: Span; id: number; moved: boolean } | null>(null);
+  const wide = useRef<number | null>(null);
   const leave = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const [size, setSize] = useState({ w: 0, h: 0 });
   const [hovered, setHovered] = useState<string | null>(null);
@@ -196,7 +197,7 @@ export function Lanes({ rows, zone, ekg, open, found, span, onSpan, pinned, onPi
     if (!open?.clock) return;
     const a = open.clock.toElapsed(from);
     const z = open.clock.toElapsed(to);
-    if (z - a <= CLOSE_UP_SEC && leadsOn(open).length && z > 0 && a < open.info.durationSec && !hasSamples(open, a, z)) void ekg.want(a, z - a);
+    if (open.view === "lead" && z - a <= CLOSE_UP_SEC && leadsOn(open).length && z > 0 && a < open.info.durationSec && !hasSamples(open, a, z)) void ekg.want(a, z - a);
   }, [ekg, open, from, to]);
 
   // Cards sit beside their mark, on whichever side has room, and stay on screen.
@@ -300,7 +301,7 @@ export function Lanes({ rows, zone, ekg, open, found, span, onSpan, pinned, onPi
   };
 
   const onPointerDown = (e: PointerEvent<HTMLDivElement>) => {
-    if (e.button || (e.target as Element).closest(".sr-card")) return;
+    if (e.button || (e.target as Element).closest(".sr-card, .sr-far")) return;
     drag.current = { x: e.clientX, span: [from, to], id: e.pointerId, moved: false };
   };
   const onPointerMove = (e: PointerEvent<HTMLDivElement>) => {
@@ -368,12 +369,25 @@ export function Lanes({ rows, zone, ekg, open, found, span, onSpan, pinned, onPi
   const kept = visible(pinned);
   const pointed = hovered !== pinned ? visible(hovered) : undefined;
   const rate = cursor === null || !open ? null : heartRateAt(open, cursor);
-  const closeUp = open?.clock && open.clock.toElapsed(to) - open.clock.toElapsed(from) <= CLOSE_UP_SEC;
+  const closeUp = to - from <= CLOSE_UP_SEC * SEC;
+  const leads = open?.clock && open.view === "lead" ? leadsOn(open) : [];
+  const paper = leads.length && closeUp && size.w ? paperOf(open!, size.w, CHART, (to - from) / SEC) : null;
   const range = open?.clock ? rateRange(open, open.clock.toElapsed(from), open.clock.toElapsed(to)) : null;
   const summary = !open?.clock
     ? ""
     : (range ? `Heart rate ${range[0] === range[1] ? range[0] : `${range[0]} to ${range[1]}`} bpm here` : "Heart rate not clear here") +
-      (closeUp ? "" : ". Zoom to 1 min to see single beats");
+      (open.view === "lead" ? "" : ". Choose EKG to see single beats");
+  /** The beats only show close up, so the EKG opens at 10 seconds. Leaving it goes back to the length seen before. */
+  const choose = (view: View, around?: number) => {
+    if (!open) return;
+    if (view === "lead" && open.view !== "lead") wide.current = closeUp ? null : span === null ? 0 : to - from;
+    if (view === "lead" && (!closeUp || around !== undefined)) {
+      const pin = pinned === null ? undefined : items.get(pinned)?.at;
+      const middle = around ?? [pin, found, (from + to) / 2].find((t): t is number => t != null && t >= from && t <= to)!;
+      zoomTo(10 * SEC, Math.min(Math.max(middle, open.from + 5 * SEC), open.to - 5 * SEC));
+    } else if (view !== "lead" && open.view === "lead" && wide.current !== null && closeUp) zoomTo(wide.current);
+    ekg.show(view);
+  };
   const presses = marks.filter((m) => m.marker.kind === "button" && m.at >= from && m.at <= to);
   const percent = (t: number) => `${((t - from) / (to - from)) * 100}%`;
 
@@ -395,19 +409,33 @@ export function Lanes({ rows, zone, ekg, open, found, span, onSpan, pinned, onPi
         {children}
       </div>
       {open?.clock && (
-        <div className="sr-series" role="group" aria-label="Shown from the EKG file">
-          {open.series.map((s) => (
-            <button
-              key={s.id}
-              type="button"
-              aria-pressed={open.on.includes(s.id)}
-              style={{ "--c": seriesColor(open, s) } as CSSProperties}
-              onClick={() => ekg.toggle(s.id)}
-            >
-              {s.name}
-              {s.kind !== "rate" && open.on.includes(s.id) && !open.outlines[s.id] && ", reading"}
-            </button>
-          ))}
+        <div className="sr-series">
+          <div className="sr-chips" role="group" aria-label="View of the EKG file">
+            {(Object.keys(VIEWS) as View[])
+              .filter((v) => open.series.some((s) => s.kind === v))
+              .map((v) => (
+                <button key={v} type="button" aria-pressed={open.view === v} onClick={() => choose(v)}>
+                  {VIEWS[v]}
+                </button>
+              ))}
+          </div>
+          {open.view === "lead" && open.series.filter((s) => s.kind === "lead").length > 1 && (
+            <div className="sr-leads" role="group" aria-label="Leads">
+              {open.series
+                .filter((s) => s.kind === "lead")
+                .map((s) => (
+                  <button
+                    key={s.id}
+                    type="button"
+                    aria-pressed={open.on.includes(s.id)}
+                    style={{ "--c": leadColor(open, s) } as CSSProperties}
+                    onClick={() => ekg.toggle(s.id)}
+                  >
+                    {s.name}
+                  </button>
+                ))}
+            </div>
+          )}
         </div>
       )}
       <div className="sr-readout">
@@ -453,17 +481,36 @@ export function Lanes({ rows, zone, ekg, open, found, span, onSpan, pinned, onPi
         <div className={open?.clock ? "sr-chart on" : "sr-chart"}>
           {open?.clock && (
             <div className="sr-axis">
-              <b>EKG file</b>
-              {open.on.includes("rate") && scale.length > 0 && <span>bpm</span>}
-              {open.on.includes("rate") &&
+              {(!paper || leads.length === 1) && <b>{VIEWS[open.view]}</b>}
+              {open.view === "rate" && scale.length > 0 && <span>bpm</span>}
+              {open.view === "rate" &&
                 scale.map((bpm) => (
                   <i key={bpm} style={{ top: rateY(bpm, scale, CHART) }}>
                     {bpm}
                   </i>
                 ))}
+              {open.view === "motion" && <span>{open.outlines.motion ? "Higher is more" : "Reading the file"}</span>}
+              {paper &&
+                leads.length > 1 &&
+                leads.map((s, i) => (
+                  <em key={s.id} style={{ top: paper.zero[i], color: leadColor(open, s) }}>
+                    {s.name}
+                  </em>
+                ))}
             </div>
           )}
           <canvas ref={canvas} aria-hidden="true" />
+          {paper?.text && <p className="sr-scale">{paper.text}</p>}
+          {open?.clock && open.view === "lead" && !paper && (
+            <div className="sr-far">
+              {leads.length ? "Single beats cannot be told apart at this zoom." : "No lead is switched on."}
+              {leads.length > 0 && (
+                <button type="button" onClick={() => choose("lead", Math.min(Math.max((from + to) / 2, open.from), open.to))}>
+                  Zoom to 10 s
+                </button>
+              )}
+            </div>
+          )}
         </div>
         <div className="sr-lanes">
           {[...lanes].map(([lane, list]) => (
@@ -503,6 +550,11 @@ export function Lanes({ rows, zone, ekg, open, found, span, onSpan, pinned, onPi
                     onPin(item.id);
                     zoomTo(10 * MIN, item.at);
                   }}
+                  onBeats={() => {
+                    setHovered(null);
+                    onPin(item.id);
+                    choose("lead", item.at);
+                  }}
                 />
               ),
           )}
@@ -511,7 +563,7 @@ export function Lanes({ rows, zone, ekg, open, found, span, onSpan, pinned, onPi
       <p className="sr-in sr-mut">
         Point at a mark to read it, click to keep it open. Drag to move, pinch or Ctrl + scroll to zoom.
         {open &&
-          ` The heart rate line is estimated from the EKG by this page, not by the recorder. Where it breaks off, the signal was not clear or the recorder paused. ${ekg.doubt(open)}`}
+          ` The heart rate line is estimated from the EKG by this page, not by the recorder. Where it breaks off, the signal was not clear or the recorder paused. Slow drift is taken out of the EKG, which can shift the ST segment. ${ekg.doubt(open)}`}
       </p>
     </>
   );
@@ -519,8 +571,7 @@ export function Lanes({ rows, zone, ekg, open, found, span, onSpan, pinned, onPi
 
 const LEAD_COLORS = ["--fg", "--steel", "--alcohol", "--meds"];
 const MOTION_COLOR = "--weight";
-const seriesColor = (open: OpenEkg, { id, kind }: Series): string =>
-  `hsl(var(${kind === "rate" ? "--bp" : kind === "motion" ? MOTION_COLOR : LEAD_COLORS[leadIndex(open, id) % LEAD_COLORS.length]}))`;
+const leadColor = (open: OpenEkg, { id }: Series): string => `hsl(var(${LEAD_COLORS[leadIndex(open, id) % LEAD_COLORS.length]}))`;
 
 const NO_MARKS: OpenEkg["marks"] = [];
 
@@ -593,9 +644,10 @@ interface CardProps {
   onClose: () => void;
   onMatch: (markId: string, at: number | null) => boolean;
   onZoom: () => void;
+  onBeats: () => void;
 }
 
-function Card({ item, kept, zone, open, rows, onClose, onMatch, onZoom }: CardProps) {
+function Card({ item, kept, zone, open, rows, onClose, onMatch, onZoom, onBeats }: CardProps) {
   const [refused, setRefused] = useState(false);
   const { id, at, lane, row } = item;
   const mark = row ? undefined : open?.marks.find((m) => m.id === id);
@@ -659,6 +711,11 @@ function Card({ item, kept, zone, open, rows, onClose, onMatch, onZoom }: CardPr
         <button type="button" onClick={onZoom}>
           Zoom to 10 min
         </button>
+        {rate !== null && (
+          <button type="button" onClick={onBeats}>
+            Show the EKG
+          </button>
+        )}
       </div>
     </div>
   );
