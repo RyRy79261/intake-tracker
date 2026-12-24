@@ -15,8 +15,8 @@ import {
 } from "react";
 import type { TimelineRow } from "@/lib/care/contract";
 import { METRICS, METRIC_KEYS, type MetricKey } from "@/lib/care/metrics";
-import { heartRateAt, type Ekg, type OpenEkg } from "@/components/shared-record/ekg";
-import { CLOSE_UP_SEC, drawTrace, hasSamples, type TraceColors } from "@/components/shared-record/trace";
+import { heartRateAt, leadsOn, type Ekg, type OpenEkg, type Series } from "@/components/shared-record/ekg";
+import { CLOSE_UP_SEC, drawTrace, hasSamples, leadIndex, rateRange, rateScale, rateY, type TraceColors } from "@/components/shared-record/trace";
 import { DAY, HOUR, MIN, SEC, axisTicks, clock, dayKey, dayText, lengthText, momentText, offsetMs, zoneName } from "@/components/shared-record/time";
 
 /** What is on screen: from, to (Unix ms). Null is everything. */
@@ -31,6 +31,10 @@ const ZOOM = [
   ["10 s", 10 * SEC],
 ] as const;
 const CLOSEST = 4 * SEC;
+/** The height of the EKG chart, as in shared-record.css. */
+const CHART = 260;
+/** With more button presses than this on screen, their lines would hide everything else. */
+const MOST_LINES = 12;
 const MARK_LANE = "marks";
 const MARK_COLOR = "hsl(var(--water))";
 
@@ -66,7 +70,7 @@ interface Item {
   row: TimelineRow | null;
 }
 
-const laneName = (lane: Item["lane"]) => (lane === MARK_LANE ? "EKG file" : METRICS[lane].label);
+const laneName = (lane: Item["lane"]) => (lane === MARK_LANE ? "EKG marks" : METRICS[lane].label);
 const laneColor = (lane: Item["lane"]) => (lane === MARK_LANE ? MARK_COLOR : METRICS[lane].color);
 
 interface Props {
@@ -97,6 +101,7 @@ export function Lanes({ rows, zone, ekg, open, found, span, onSpan, pinned, onPi
   const reach = useMemo(() => reachOf(rows, open), [rows, open]);
   const [from, to] = useMemo(() => clampSpan(span, reach), [span, reach]);
   const marks = open?.clock ? open.marks : NO_MARKS;
+  const scale = useMemo(() => (open?.clock ? rateScale(open) : []), [open]);
   const lanes = useMemo(() => {
     const byLane = new Map<Item["lane"], Item[]>();
     if (marks.length) byLane.set(MARK_LANE, marks.map((m) => ({ id: m.id, lane: MARK_LANE, at: m.at, until: m.until, row: null })));
@@ -141,6 +146,27 @@ export function Lanes({ rows, zone, ekg, open, found, span, onSpan, pinned, onPi
       el.style.left = `${off ? 0 : at}px`;
       el.style.visibility = off ? "hidden" : "";
     }
+    // An entry is written beside its mark when there is room before the next one.
+    for (const lane of box.querySelectorAll(".sr-lane")) {
+      const tags = [...lane.querySelectorAll<HTMLElement>(".sr-tag")];
+      let end = size.w;
+      for (let i = tags.length - 1; i >= 0; i--) {
+        const el = tags[i]!;
+        const at = x(Number(el.dataset.t));
+        const inside = at >= -2 && at <= size.w;
+        const after = end - at - 10;
+        // The last mark at the right edge is written on its left.
+        const before = inside && end === size.w && after < 64 ? at - 10 - (i ? Math.max(0, x(Number(tags[i - 1]!.dataset.t)) + 8) : 0) : 0;
+        const room = before >= 64 ? before : after;
+        const shown = inside && room >= 64;
+        el.style.left = shown && room === after ? `${at + 10}px` : "auto";
+        el.style.right = shown && room === before ? `${size.w - at + 10}px` : "auto";
+        el.style.maxWidth = `${shown ? room : 0}px`;
+        el.style.visibility = shown ? "" : "hidden";
+        // What the one before may use: up to this mark, or up to its words when they are on its left.
+        if (at <= size.w) end = at - 8 - (shown && room === before ? el.offsetWidth + 2 : 0);
+      }
+    }
     for (const el of box.querySelectorAll<HTMLElement>(".sr-long")) {
       const a = Math.max(0, x(Number(el.dataset.t)));
       const z = Math.min(size.w, x(Number(el.dataset.z)));
@@ -157,7 +183,7 @@ export function Lanes({ rows, zone, ekg, open, found, span, onSpan, pinned, onPi
   useLayoutEffect(() => {
     const el = canvas.current;
     const g = el?.getContext("2d");
-    if (!el || !g || !size.w) return;
+    if (!el || !g || !size.w || !size.h) return;
     const ratio = window.devicePixelRatio || 1;
     el.width = Math.round(size.w * ratio);
     el.height = Math.round(size.h * ratio);
@@ -170,7 +196,7 @@ export function Lanes({ rows, zone, ekg, open, found, span, onSpan, pinned, onPi
     if (!open?.clock) return;
     const a = open.clock.toElapsed(from);
     const z = open.clock.toElapsed(to);
-    if (z - a <= CLOSE_UP_SEC && z > 0 && a < open.info.durationSec && !hasSamples(open, a, z)) void ekg.want(a, z - a);
+    if (z - a <= CLOSE_UP_SEC && leadsOn(open).length && z > 0 && a < open.info.durationSec && !hasSamples(open, a, z)) void ekg.want(a, z - a);
   }, [ekg, open, from, to]);
 
   // Cards sit beside their mark, on whichever side has room, and stay on screen.
@@ -342,6 +368,13 @@ export function Lanes({ rows, zone, ekg, open, found, span, onSpan, pinned, onPi
   const kept = visible(pinned);
   const pointed = hovered !== pinned ? visible(hovered) : undefined;
   const rate = cursor === null || !open ? null : heartRateAt(open, cursor);
+  const closeUp = open?.clock && open.clock.toElapsed(to) - open.clock.toElapsed(from) <= CLOSE_UP_SEC;
+  const range = open?.clock ? rateRange(open, open.clock.toElapsed(from), open.clock.toElapsed(to)) : null;
+  const summary = !open?.clock
+    ? ""
+    : (range ? `Heart rate ${range[0] === range[1] ? range[0] : `${range[0]} to ${range[1]}`} bpm here` : "Heart rate not clear here") +
+      (closeUp ? "" : ". Zoom to 1 min to see single beats");
+  const presses = marks.filter((m) => m.marker.kind === "button" && m.at >= from && m.at <= to);
   const percent = (t: number) => `${((t - from) / (to - from)) * 100}%`;
 
   return (
@@ -361,9 +394,26 @@ export function Lanes({ rows, zone, ekg, open, found, span, onSpan, pinned, onPi
         </div>
         {children}
       </div>
+      {open?.clock && (
+        <div className="sr-series" role="group" aria-label="Shown from the EKG file">
+          {open.series.map((s) => (
+            <button
+              key={s.id}
+              type="button"
+              aria-pressed={open.on.includes(s.id)}
+              style={{ "--c": seriesColor(open, s) } as CSSProperties}
+              onClick={() => ekg.toggle(s.id)}
+            >
+              {s.name}
+              {s.kind !== "rate" && open.on.includes(s.id) && !open.outlines[s.id] && ", reading"}
+            </button>
+          ))}
+        </div>
+      )}
       <div className="sr-readout">
-        {cursor !== null &&
-          momentText(cursor, zone, to - from <= 12 * MIN) +
+        {cursor === null
+          ? summary
+          : momentText(cursor, zone, to - from <= 12 * MIN) +
             (rate === null ? "" : rate ? `, about ${rate} bpm` : ", EKG not clear")}
       </div>
       {/* A chart that is dragged, zoomed and read with a pointer. Its marks are buttons, and the keys below do the same. */}
@@ -400,13 +450,38 @@ export function Lanes({ rows, zone, ekg, open, found, span, onSpan, pinned, onPi
             </i>
           ))}
         </div>
-        <canvas ref={canvas} aria-hidden="true" />
+        <div className={open?.clock ? "sr-chart on" : "sr-chart"}>
+          {open?.clock && (
+            <div className="sr-axis">
+              <b>EKG file</b>
+              {open.on.includes("rate") && scale.length > 0 && <span>bpm</span>}
+              {open.on.includes("rate") &&
+                scale.map((bpm) => (
+                  <i key={bpm} style={{ top: rateY(bpm, scale, CHART) }}>
+                    {bpm}
+                  </i>
+                ))}
+            </div>
+          )}
+          <canvas ref={canvas} aria-hidden="true" />
+        </div>
         <div className="sr-lanes">
           {[...lanes].map(([lane, list]) => (
             <Lane key={lane} lane={lane} items={list} open={lane === MARK_LANE ? open : null} zone={zone} />
           ))}
         </div>
         <div className="sr-over">
+          {presses.length <= MOST_LINES && presses.map((m) => <i key={m.id} className="press" style={{ left: percent(m.at) }} />)}
+          {[kept, pointed].map(
+            (item) =>
+              item && (
+                <i
+                  key={`${item.id}${item === kept ? "-kept" : ""}`}
+                  className="entry"
+                  style={{ left: percent(item.at), "--c": laneColor(item.lane) } as CSSProperties}
+                />
+              ),
+          )}
           {found !== null && found >= from && found <= to && <i style={{ left: percent(found) }} />}
           {cursor !== null && cursor >= from && cursor <= to && <i className="cursor" style={{ left: percent(cursor) }} />}
         </div>
@@ -442,16 +517,22 @@ export function Lanes({ rows, zone, ekg, open, found, span, onSpan, pinned, onPi
   );
 }
 
+const LEAD_COLORS = ["--fg", "--steel", "--alcohol", "--meds"];
+const MOTION_COLOR = "--weight";
+const seriesColor = (open: OpenEkg, { id, kind }: Series): string =>
+  `hsl(var(${kind === "rate" ? "--bp" : kind === "motion" ? MOTION_COLOR : LEAD_COLORS[leadIndex(open, id) % LEAD_COLORS.length]}))`;
+
 const NO_MARKS: OpenEkg["marks"] = [];
 
 function colorsOf(el: Element): TraceColors {
   const css = getComputedStyle(el);
   const token = (name: string) => `hsl(${css.getPropertyValue(name).trim()})`;
   return {
-    trace: token("--fg"),
+    leads: LEAD_COLORS.map(token),
+    motion: token(MOTION_COLOR),
     rate: token("--bp"),
     mark: token("--water"),
-    muted: token("--muted-fg"),
+    grid: token("--line"),
     font: `13px ${css.getPropertyValue("--font-plex-mono").trim() || "monospace"}`,
   };
 }
@@ -476,6 +557,9 @@ const Lane = memo(function Lane({ lane, items, open, zone }: { lane: Item["lane"
                 data-t={at}
                 aria-label={`${name}, ${row ? rowTime(row, zone) : momentText(at, zone, true)}, ${title}`}
               />
+              <span className="sr-tag" data-t={at} aria-hidden="true">
+                {row ? tagText(row) : title}
+              </span>
             </span>
           );
         })}
@@ -483,6 +567,10 @@ const Lane = memo(function Lane({ lane, items, open, zone }: { lane: Item["lane"
     </div>
   );
 });
+
+/** What a mark says beside it: the value, not the lane's name again. */
+const tagText = (row: TimelineRow): string =>
+  row.title === METRICS[row.metric].label && row.detail ? row.detail.replaceAll("\n", ", ") : row.title;
 
 const rowTime = (row: TimelineRow, zone: string): string =>
   row.exact === "day"

@@ -1,5 +1,5 @@
 /**
- * An EKG file opened behind the lanes. It is read on this computer and never
+ * An EKG file opened with the lanes. It is read on this computer and never
  * uploaded: the page streams it once for an outline and a heart rate, then
  * reads only the seconds on screen (@intake/recordings).
  *
@@ -9,6 +9,7 @@
 import type {
   Answers,
   BeatSet,
+  Channel,
   Clock,
   Marker,
   OpenRecording,
@@ -48,15 +49,36 @@ export interface Trace {
   z: Float32Array;
 }
 
+/** One thing the recorder wrote, with its own button above the chart. */
+export interface Series {
+  /** "rate", "motion", or the id of a lead. */
+  id: string;
+  name: string;
+  kind: "rate" | "lead" | "motion";
+  /** The channels it is read from. */
+  channels: readonly string[];
+}
+/** A series once it has been read: lowest and highest per cell, and the height it is drawn to. */
+export interface Outline {
+  cellSec: number;
+  min: Float32Array;
+  max: Float32Array;
+  height: number;
+}
+
 export interface OpenEkg {
   status: "open";
   name: string;
   info: RecordingInfo;
+  /** The main lead, with the heart rate filled in from the other leads where it is not clear. */
   overview: Overview;
+  series: readonly Series[];
+  /** The ids of the series that are switched on. */
+  on: readonly string[];
+  /** The outlines read so far, by series id. */
+  outlines: Readonly<Record<string, Outline>>;
   marks: readonly EkgMark[];
   beats: readonly BeatSet[];
-  /** The height a usual beat reaches: what the drawing is scaled to. */
-  height: number;
   /** Null when the file does not say when it was recorded. */
   clock: Clock | null;
   /** Unix ms of the first and last sample. 0 without a clock. */
@@ -64,7 +86,7 @@ export interface OpenEkg {
   to: number;
   fixes: readonly Fix[];
   /** The samples around the window, when zoomed in far enough. */
-  raw: { lead: string; from: number; to: number; traces: readonly Trace[] } | null;
+  raw: { from: number; to: number; traces: Readonly<Record<string, readonly Trace[]>> } | null;
 }
 
 export type EkgState =
@@ -102,8 +124,49 @@ export function toMarks(markers: readonly Marker[]): EkgMark[] {
     });
 }
 
+/** More leads than this at once hide each other: the rest starts switched off. */
+const LEADS_ON = 3;
+
+export function seriesOf({ channels, mainChannel }: RecordingInfo): { series: Series[]; on: string[] } {
+  const leads = channels.filter((c) => c.kind === "ecg").sort((a, b) => Number(b.id === mainChannel) - Number(a.id === mainChannel));
+  const motion = channels.filter((c) => c.kind === "motion").map((c) => c.id);
+  const calculated = (c: Channel) => c.origin === "derived" || c.origin === "rebuilt";
+  const series: Series[] = [
+    { id: "rate", name: "Heart rate", kind: "rate", channels: [] },
+    ...leads.map((c): Series => ({
+      id: `lead ${c.id}`,
+      name: `EKG${leads.length > 1 ? ` ${c.label || c.id}` : ""}${calculated(c) ? " (calculated)" : ""}`,
+      kind: "lead",
+      channels: [c.id],
+    })),
+    ...(motion.length ? [{ id: "motion", name: "Movement", kind: "motion", channels: motion } as const] : []),
+  ];
+  const first = leads.filter((c) => c.id === mainChannel || !calculated(c)).slice(0, LEADS_ON).map((c) => `lead ${c.id}`);
+  return { series, on: ["rate", ...first, ...(motion.length ? ["motion"] : [])] };
+}
+
+/** How much the wearer moved: the swing of all directions together, from zero up. */
+export function movement(directions: readonly Overview[]): Outline {
+  const { cellSec, min } = directions[0]!;
+  const max = new Float32Array(min.length).fill(NaN);
+  for (let i = 0; i < max.length; i++) {
+    let sum = NaN;
+    for (const d of directions) {
+      const swing = d.max[i]! - d.min[i]!;
+      if (!Number.isNaN(swing)) sum = (Number.isNaN(sum) ? 0 : sum) + swing * swing;
+    }
+    max[i] = Math.sqrt(sum);
+  }
+  const still = max.map((v) => (Number.isNaN(v) ? NaN : 0));
+  return { cellSec, min: still, max, height: usualHeight({ min: still, max }, 0.97) };
+}
+
+/** Where the heart rate of one lead is not clear, that of another may be. */
+export const fillRate = (rate: Float32Array, other: Float32Array): Float32Array =>
+  rate.map((v, i) => (Number.isNaN(v) ? (other[i] ?? NaN) : v));
+
 /** The height of a usual beat: tall cells, without the few that are only noise. */
-function usualHeight({ min, max }: Overview): number {
+function usualHeight({ min, max }: Pick<Overview, "min" | "max">, share = 0.93): number {
   const tall: number[] = [];
   const step = Math.max(1, Math.ceil(min.length / 20_000));
   for (let i = 0; i < min.length; i += step) {
@@ -111,7 +174,7 @@ function usualHeight({ min, max }: Overview): number {
     if (!Number.isNaN(v)) tall.push(v);
   }
   tall.sort((a, b) => a - b);
-  return tall[Math.floor(tall.length * 0.93)] || 1000;
+  return tall[Math.floor(tall.length * share)] || 1000;
 }
 
 /** Heart rate at a moment: null outside the recording, 0 where it is not clear. */
@@ -124,6 +187,11 @@ export function heartRateAt(ekg: OpenEkg, t: number): number | null {
   return Math.round(heartRate[i]!) || 0;
 }
 
+const isOn = (state: EkgState, id: string) => state.status === "open" && state.on.includes(id);
+const hasOutline = (state: EkgState, id: string) => state.status === "open" && id in state.outlines;
+/** The leads that are switched on, in the order of their buttons. */
+export const leadsOn = ({ series, on }: OpenEkg): Series[] => series.filter((s) => s.kind === "lead" && on.includes(s.id));
+
 export class Ekg {
   private state: EkgState = { status: "none", problem: null };
   private readonly listeners = new Set<() => void>();
@@ -133,6 +201,7 @@ export class Ekg {
   private files: readonly File[] = [];
   private answers: Answers = {};
   private wanted = 0;
+  private filling = false;
 
   constructor(
     /** The zone the log is read in: a recorder's clock names none. */
@@ -156,6 +225,7 @@ export class Ekg {
     this.recording?.close();
     this.halt = null;
     this.recording = null;
+    this.filling = false;
     if (this.state.status !== "none" || this.state.problem !== problem) this.set({ status: "none", problem });
   }
 
@@ -191,7 +261,8 @@ export class Ekg {
           name,
           info: recording.info,
           overview,
-          height: usualHeight(overview),
+          ...seriesOf(recording.info),
+          outlines: { [`lead ${overview.channel}`]: { ...overview, height: usualHeight(overview) } },
           marks: toMarks(markers),
           beats: beatSets,
           clock: null,
@@ -201,6 +272,7 @@ export class Ekg {
           raw: null,
         }),
       );
+      void this.fill();
     } catch (error) {
       if (stale()) return;
       console.warn("[ekg]", error);
@@ -213,19 +285,37 @@ export class Ekg {
     return this.open(this.files, { ...this.answers, ...more });
   }
 
-  async showLead(lead: string): Promise<void> {
-    const { state, recording, halt } = this;
-    if (state.status !== "open" || !recording || !halt || lead === state.overview.channel) return;
-    const stale = () => this.halt !== halt;
-    this.set({ status: "reading", name: state.name, progress: 0 });
+  /** Switch a series on or off. */
+  toggle(id: string): void {
+    const { state } = this;
+    if (state.status !== "open") return;
+    this.set({ ...state, on: state.on.includes(id) ? state.on.filter((s) => s !== id) : [...state.on, id] });
+    void this.fill();
+  }
+
+  /** Reads what is switched on and not read yet, one after the other, while the rest can be used. */
+  private async fill(): Promise<void> {
+    const { recording, halt } = this;
+    if (this.filling || !recording || !halt) return;
+    this.filling = true;
+    const missing = () =>
+      this.state.status === "open" ? this.state.series.find((s) => s.kind !== "rate" && isOn(this.state, s.id) && !hasOutline(this.state, s.id)) : undefined;
     try {
-      const overview = await recording.overview(lead, {
-        progress: (part) => !stale() && this.set({ status: "reading", name: state.name, progress: part }),
-        signal: halt.signal,
-      });
-      if (!stale()) this.set({ ...state, overview, height: usualHeight(overview), raw: null });
+      for (let next = missing(); next; next = missing()) {
+        const read: Overview[] = [];
+        for (const channel of next.channels) read.push(await recording.overview(channel, { signal: halt.signal }));
+        const now = this.state;
+        if (this.halt !== halt || now.status !== "open") return;
+        const [first] = read;
+        const outline = next.kind === "motion" ? movement(read) : { ...first!, height: usualHeight(first!) };
+        const overview =
+          next.kind === "lead" ? { ...now.overview, heartRate: fillRate(now.overview.heartRate, first!.heartRate) } : now.overview;
+        this.set({ ...now, overview, outlines: { ...now.outlines, [next.id]: outline } });
+      }
     } catch {
-      if (!stale()) this.close(LOST);
+      if (this.halt === halt) this.close(LOST);
+    } finally {
+      if (this.halt === halt) this.filling = false;
     }
   }
 
@@ -283,17 +373,20 @@ export class Ekg {
   async want(fromSec: number, spanSec: number): Promise<void> {
     const { state, recording, halt } = this;
     if (state.status !== "open" || !recording || !halt) return;
-    const lead = state.overview.channel;
+    const leads = leadsOn(state);
     const from = Math.max(0, fromSec - spanSec / 2);
     const to = Math.min(state.info.durationSec, fromSec + spanSec * 1.5);
-    if (to <= from) return;
+    if (to <= from || !leads.length) return;
     const n = ++this.wanted;
     try {
-      const blocks = await recording.read(lead, from, to, halt.signal);
+      const blocks = await Promise.all(leads.map((l) => recording.read(l.channels[0]!, from, to, halt.signal)));
       const now = this.state;
-      if (this.halt !== halt || n !== this.wanted || now.status !== "open" || now.overview.channel !== lead) return;
+      if (this.halt !== halt || n !== this.wanted || now.status !== "open") return;
       const { centred } = this.library!;
-      this.set({ ...now, raw: { lead, from, to, traces: blocks.map((b) => ({ startSec: b.startSec, rate: b.rate, z: centred(b) })) } });
+      const traces = Object.fromEntries(
+        leads.map((l, i) => [l.id, blocks[i]!.map((b) => ({ startSec: b.startSec, rate: b.rate, z: centred(b) }))]),
+      );
+      this.set({ ...now, raw: { from, to, traces } });
     } catch {
       if (this.halt === halt) this.close(LOST);
     }

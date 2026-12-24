@@ -81,6 +81,17 @@ describe.each(["faros180.edf", "besa-edfplus.edf", "example.scp", "hl7.xml", "mu
 });
 
 describe("the outline and the heart rate", () => {
+  it("is right from the first seconds after the electrodes go on, with tall waves after each beat", async () => {
+    // As a Faros left on a table and then put on: a minute of faint noise, then beats a hundred times stronger.
+    const wave = (t: number, at: number, width: number) => Math.exp(-(((t - at) / width) ** 2));
+    const worn = (t: number) => 1500 * wave(t, 0.2, 0.012) + 700 * wave(t, 0.5, 0.05);
+    const signals = [{ label: "ECG", n: 250, value: (s: number, i: number) => Math.round(s < 60 ? 15 * Math.sin(i * 7.3 + s) : worn((s + i / 250) % 1)) }];
+    const recording = await ready(named("on.edf", makeEdf({ onsets: Array.from({ length: 120 }, (_, s) => s), signals })));
+    const { heartRate } = await recording.overview("ECG");
+    for (const bpm of heartRate.slice(7)) expect(bpm).toBeCloseTo(60, 0);
+    expect(Number.isNaN(heartRate[6]) || Math.abs(heartRate[6]! - 60) < 5).toBe(true);
+  });
+
   const rate = 250;
   const beating = (seconds: number, every: (sec: number) => number, noise = 0) => {
     let phase = 0;

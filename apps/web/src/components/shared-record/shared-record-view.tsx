@@ -27,7 +27,7 @@ interface Props {
 
 /**
  * What a doctor reads: a log by day, and on a wide screen the same entries on
- * lanes with an EKG file behind them. Used by the doctor's page and by
+ * lanes with an EKG file above them. Used by the doctor's page and by
  * "Preview as doctor".
  */
 export function SharedRecordView({ scope, period, timeline, onEarlier }: Props) {

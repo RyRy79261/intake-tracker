@@ -33,7 +33,7 @@ The research behind clinical timelines is [LifeLines](https://www.cs.umd.edu/pro
 | View | Use |
 |---|---|
 | **Log** (default) | Every entry in time order, like a diary. A meal is one entry: the foods and drinks, then one total per metric. "Jump to a time" scrolls it. Works on a phone, prints well |
-| **Lanes** (computer or tablet) | One row per metric along a time axis, with the EKG behind all of them. Pointing at a mark shows a card; clicking keeps it open. A card is at most 30% of the screen high and scrolls. Zoom from everything down to 10 seconds |
+| **Lanes** (computer or tablet) | One row per metric along a time axis, with a chart of the EKG file above them: heart rate, every lead and movement in one picture, each with a button to switch it on or off. From 1 minute down the beats themselves are drawn. Entries are written beside their marks where there is room. Pointing at a mark shows a card; clicking keeps it open. A card is at most 30% of the screen high and scrolls. Zoom from everything down to 10 seconds |
 
 A third layout, one moment with 30 minutes either side, was tried and dropped. Doctor pages and the email are dark only; printing uses black on white.
 
@@ -122,7 +122,7 @@ Same approach as Camp 404: a plain `fetch` to Resend, no SDK; `RESEND_API_KEY` a
 
 The layout keeps Camp 404's structure (table, inline styles, dark header, one button, quiet footer) in Intake Tracker's own look: dark, square corners, IBM Plex with fallbacks. See the mock-up.
 
-[Resend keeps message contents in the US for 30 days](https://resend.com/security/gdpr), even with an EU sending region. So the email carries **no health data of its own**: only that the record they just asked for is ready, how the link works and what Intake Tracker is. Your name, your own subject line and an optional note to the doctor are sent as you wrote them, and the form says so. It also tells the doctor they can open a Holter or EKG file behind the entries. Leave open and click tracking off, because click tracking rewrites links.
+[Resend keeps message contents in the US for 30 days](https://resend.com/security/gdpr), even with an EU sending region. So the email carries **no health data of its own**: only that the record they just asked for is ready, how the link works and what Intake Tracker is. Your name, your own subject line and an optional note to the doctor are sent as you wrote them, and the form says so. It also tells the doctor they can open a Holter or EKG file above the entries. Leave open and click tracking off, because click tracking rewrites links.
 
 ## 5. Data
 
@@ -189,10 +189,10 @@ Measured in headless Chromium on a cloud machine. The page stayed responsive thr
 
 On the lanes:
 
-- **EKG file** is the first row: button presses, rhythm notes and comments from the file, with the same cards as the log. A press is also a dashed line across all rows.
+- **EKG marks** is the first row: button presses, rhythm notes and comments from the file, with the same cards as the log. A press is also a dashed line across all rows.
 - **A pause of the recorder stays empty.** It is not closed up, so everything after it still sits at the right time.
 - **Wrong clock.** Correct the start by hand, or open a press and pick the log entry that is the same moment. The page says how far off times can be when it is more than a few seconds.
-- **Several leads:** pick one. Leads that were calculated and not recorded say so.
+- **Several leads:** the first three are on, each in a band of its own; the others are a button away. Leads that were calculated and not recorded say so.
 - **Something missing in a CSV** (unit, rate, which column): the page asks, and shows the first lines.
 - Times in the log marked `~` are drawn as dashed outlines.
 
@@ -217,7 +217,7 @@ Letters stay in Google Drive. The app holds the title, date, sender, summary and
 | | What | Needs from you |
 |---|---|---|
 | **1. Timed access and timeline** (built) | Care window, doctors, access, sign-in, email, timeline, access log, privacy page | Resend key and sender address; cloud sync on |
-| **2. EKG on the lanes** (built) | The recording behind the lanes, opened from the doctor's own disk and never uploaded | Whether the practice can export the raw file |
+| **2. EKG on the lanes** (built) | The recording above the lanes, opened from the doctor's own disk and never uploaded | Whether the practice can export the raw file |
 | **3. Results** | Blood tests typed or pasted in, charts per analyte, letters and referrals as Drive links | A few real reports to model on |
 | **4. More** | Genetic results | |
 

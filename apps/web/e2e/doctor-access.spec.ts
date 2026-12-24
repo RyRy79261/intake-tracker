@@ -248,7 +248,7 @@ test("the doctor filters by metric and jumps to a time", async ({ page, care, do
   await expect(doctor.locator(".sr-ev.hit")).toContainText(["1 min before", "18 min after"]);
 });
 
-test("an EKG file sits behind the lanes and never leaves the computer", async ({ page, care, doctor, email }) => {
+test("an EKG file is drawn above the lanes and never leaves the computer", async ({ page, care, doctor, email }) => {
   const link = await giveAccess(page, care, email, ["Journal", "Blood pressure"]);
   await signIn(doctor, link, email);
   // The button is there from the start; opening a file goes to Lanes.
@@ -263,7 +263,16 @@ test("an EKG file sits behind the lanes and never leaves the computer", async ({
 
   // The button press is on the axis, at the time the file gives.
   const lanes = doctor.getByTestId("lanes");
-  await expect(lanes.getByRole("button", { name: "EKG file, Mon 12 Jan, 14:30:00, Button pressed" })).toBeVisible();
+  await expect(lanes.getByRole("button", { name: "EKG marks, Mon 12 Jan, 14:30:00, Button pressed" })).toBeVisible();
+
+  // Everything in the file is in one chart, each with its own button, and entries say what they are.
+  const shown = doctor.getByRole("group", { name: "Shown from the EKG file" });
+  await expect(shown.getByRole("button", { pressed: true })).toHaveText(["Heart rate", "EKG"]);
+  await shown.getByRole("button", { name: "EKG" }).click();
+  await expect(shown.getByRole("button", { pressed: true })).toHaveText(["Heart rate"]);
+  await shown.getByRole("button", { name: "EKG" }).click();
+  await expect(doctor.getByText("Heart rate 60 to 120 bpm here")).toBeVisible();
+  await expect(lanes.locator(".sr-tag", { hasText: "138/84 mmHg" })).toBeVisible();
 
   // Point at an entry: a card. Click: it stays. Its heart rate is read from the EKG.
   const dot = lanes.getByRole("button", { name: /Heart pounding$/ });
@@ -299,9 +308,9 @@ test("an EKG file sits behind the lanes and never leaves the computer", async ({
   // The recorder's clock was an hour off: correct the start.
   await doctor.getByLabel("Starts").fill("2026-01-12T13:00:00");
   await doctor.getByLabel("Starts").press("Enter");
-  await expect(lanes.getByRole("button", { name: /^EKG file, Mon 12 Jan, 13:30:00/ })).toBeVisible();
+  await expect(lanes.getByRole("button", { name: /^EKG marks, Mon 12 Jan, 13:30:00/ })).toBeVisible();
   await doctor.getByRole("button", { name: "Use the file's time" }).click();
-  await expect(lanes.getByRole("button", { name: /^EKG file, Mon 12 Jan, 14:30:00/ })).toBeVisible();
+  await expect(lanes.getByRole("button", { name: /^EKG marks, Mon 12 Jan, 14:30:00/ })).toBeVisible();
   expect(sent).toEqual([]);
 });
 

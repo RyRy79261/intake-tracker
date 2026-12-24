@@ -32,7 +32,7 @@ const FACTS = [
 const EKG = {
   title: "Do you have a Holter or EKG recording?",
   text:
-    "Open the record on a computer and choose Open EKG file. The recording is drawn behind the entries on the same time line, " +
+    "Open the record on a computer and choose Open EKG file. The recording is drawn above the entries on the same time line, " +
     "so you can see what was logged at any moment of the trace. The file is read in your browser and is never uploaded.",
 };
 const about = (who: string) => ({

@@ -1,8 +1,8 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { centred, makeClock, openFiles, type Marker } from "@intake/recordings";
-import { Ekg, heartRateAt, startField, toMarks, type OpenEkg } from "@/components/shared-record/ekg";
+import { centred, makeClock, openFiles, type Channel, type Marker, type Overview, type RecordingInfo } from "@intake/recordings";
+import { Ekg, fillRate, heartRateAt, leadsOn, movement, seriesOf, startField, toMarks, type OpenEkg } from "@/components/shared-record/ekg";
 import { clampSpan, meetsReach, reachOf } from "@/components/shared-record/lanes";
 import type { TimelineRow } from "@/lib/care/contract";
 // The package's test helper, which it does not export.
@@ -81,18 +81,47 @@ describe("an EKG file", () => {
     const [ekg, now] = await opened();
     await Promise.all([ekg.want(10, 10), ekg.want(300, 10)]);
     expect(now().raw).toMatchObject({ from: 295, to: 315 });
-    const { z, rate } = now().raw!.traces[0]!;
+    const { z, rate } = Object.values(now().raw!.traces)[0]![0]!;
     expect(z).toHaveLength(20 * rate);
     expect(Math.max(...z)).toBeGreaterThan(800);
   });
 
-  it("changes the lead and keeps the corrected time", async () => {
+  it("shows every lead, and switches one off and on without reading it again", async () => {
     const [ekg, now] = await opened(recording("12.01.27", { leads: 2 }));
-    ekg.startAt(START + HOUR);
-    const other = now().info.channels.find((c) => c.kind === "ecg" && c.id !== now().overview.channel)!;
-    await ekg.showLead(other.id);
-    expect(now().overview.channel).toBe(other.id);
-    expect(now().from).toBe(START + HOUR);
+    // The four leads that follow from I and II are offered, switched off.
+    expect(now().series.filter((s) => s.name.endsWith("(calculated)"))).toHaveLength(4);
+    expect(now().on).toHaveLength(3);
+    await vi.waitFor(() => expect(Object.keys(now().outlines)).toHaveLength(2));
+    const second = now().series[2]!.id;
+    const read = now().outlines[second];
+    ekg.toggle(second);
+    expect(leadsOn(now()).map((s) => s.id)).toEqual([now().series[1]!.id]);
+    ekg.toggle(second);
+    expect(now().outlines[second]).toBe(read);
+    await ekg.want(10, 10);
+    expect(Object.keys(now().raw!.traces)).toEqual(leadsOn(now()).map((s) => s.id));
+  });
+
+  it("starts with three leads when there are many, and offers the calculated ones switched off", () => {
+    const channel = (id: string, more: Partial<Channel> = {}) => ({ id, label: id, kind: "ecg", origin: "stored", ...more }) as Channel;
+    const info = {
+      mainChannel: "II",
+      channels: [channel("I"), channel("II"), channel("III", { origin: "derived" }), channel("V1"), channel("V2"), channel("x", { kind: "motion" }), channel("t", { kind: "other" })],
+    } as unknown as RecordingInfo;
+    const { series, on } = seriesOf(info);
+    expect(series.map((s) => s.name)).toEqual(["Heart rate", "EKG II", "EKG I", "EKG III (calculated)", "EKG V1", "EKG V2", "Movement"]);
+    expect(on).toEqual(["rate", "lead II", "lead I", "lead V1", "motion"]);
+  });
+
+  it("adds up movement in all directions, and keeps a gap a gap", () => {
+    const part = (min: number[], max: number[]) => ({ cellSec: 0.2, min: Float32Array.from(min), max: Float32Array.from(max) }) as Overview;
+    const { min, max } = movement([part([0, NaN, -1], [3, NaN, 1]), part([0, NaN, 0], [4, NaN, 0])]);
+    expect([...max]).toEqual([5, NaN, 2]);
+    expect([...min]).toEqual([0, NaN, 0]);
+  });
+
+  it("takes the heart rate from another lead only where the first is not clear", () => {
+    expect([...fillRate(Float32Array.from([60, NaN, NaN]), Float32Array.from([90, 70, NaN]))]).toEqual([60, 70, NaN]);
   });
 
   it("says why a file cannot be opened, and stays usable", async () => {
