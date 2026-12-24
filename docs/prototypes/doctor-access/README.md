@@ -71,7 +71,7 @@ NIST's current guidance [no longer accepts email](https://pages.nist.gov/800-63-
 
 ## 3. What a doctor can be given
 
-Adding a doctor takes a name or practice, an email, a code and an optional end date. With no end date, access lasts until you revoke it. You then pick a period and tick the metrics. The list is the app's own metrics, nothing grouped or renamed by purpose. Nothing is ticked to start with; "All" ticks everything.
+Adding a doctor takes a name or practice, an email, a code and an optional end date. With no end date, access lasts until you revoke it. You then pick a period and press **Filter**. It opens a modal: a grid with one button per metric, in that metric's colour, each showing how many records it has in the chosen period. All, None, and a button with the total. The metrics are the app's own, nothing grouped or renamed by purpose, and none is picked to start with. The form itself shows one line: "6 metrics, 21 records".
 
 | Metric | Source |
 |---|---|
@@ -85,7 +85,7 @@ Adding a doctor takes a name or practice, an email, a code and an optional end d
 | Medications | `doseLogs`, `prescriptions` |
 | Journal | `journalEntries` |
 
-The doctor's own filters are the same metrics, limited to the ones you ticked.
+The doctor gets the same Filter button and modal, limited to the metrics you picked. Counts come from the synced copy, so they match what the doctor will see.
 
 The server builds each row from a fixed list of allowed fields. Free-text notes, except the food's own description,, AI input text, device ids and AI reports are never sent. Notes can hold things you forgot you wrote.
 
