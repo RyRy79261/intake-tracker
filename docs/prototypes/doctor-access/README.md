@@ -71,25 +71,23 @@ NIST's current guidance [no longer accepts email](https://pages.nist.gov/800-63-
 
 ## 3. What a doctor can be given
 
-Adding a doctor takes a name or practice, an email, a code and an optional end date. With no end date, access lasts until you revoke it. You then pick which logs: a period and the kinds of data.
+Adding a doctor takes a name or practice, an email, a code and an optional end date. With no end date, access lasts until you revoke it. You then pick a period and tick the metrics. The list is the app's own metrics, nothing grouped or renamed by purpose. Nothing is ticked to start with; "All" ticks everything.
 
-| Choice | Shows | Source |
-|---|---|---|
-| Journal | Title, your own words, place, 0-10 | `journalEntries` |
-| Medicines taken | Name, dose, time, skipped | `doseLogs`, `prescriptions` |
-| Medicine list | Current medicines and doses | `prescriptions`, `medicationPhases`, `phaseSchedules` |
-| Pulse only | Heart rate and irregular flag | `bloodPressureRecords` |
-| Blood pressure | The full reading | `bloodPressureRecords` |
-| Meal times only | "Ate", nothing else | `eatingRecords` |
-| Meals in detail | Also what and how much | `eatingRecords` |
-| Drinks and sodium | Amounts | `intakeRecords` |
-| Caffeine and alcohol | Amounts | `substanceRecords` |
-| Weight | Weight | `weightRecords` |
-| Toilet | Times and amounts | `urinationRecords`, `defecationRecords` |
+| Metric | Source |
+|---|---|
+| Water, Sodium, Sugar, Potassium | `intakeRecords` |
+| Caffeine, Alcohol | `substanceRecords` |
+| Eating | `eatingRecords` |
+| Weight | `weightRecords` |
+| Blood pressure | `bloodPressureRecords`, without the heart rate |
+| Heart rate | the heart rate saved with a blood pressure reading |
+| Urination, Defecation | `urinationRecords`, `defecationRecords` |
+| Medications | `doseLogs`, `prescriptions` |
+| Journal | `journalEntries` |
 
-Presets fill this in: **Holter / ECG** (Journal, Medicines taken, Blood pressure, Meal times, Caffeine and alcohol), **Weight and fluids**, **Everything**, **Choose myself**.
+The doctor's own filters are the same metrics, limited to the ones you ticked.
 
-The server builds each row from a fixed list of allowed fields. Free-text notes on other records, AI input text, device ids and AI reports are never sent. Notes can hold things you forgot you wrote.
+The server builds each row from a fixed list of allowed fields. Free-text notes, except the food's own description,, AI input text, device ids and AI reports are never sent. Notes can hold things you forgot you wrote.
 
 Before saving, **Preview as doctor** shows exactly what they will see.
 
@@ -126,7 +124,7 @@ care_contacts    id, user_id, name* (doctor or practice), email*, created_at, up
 share_grants     id, user_id, contact_id, label*
                  link_hash, link_enc*          so you can copy the link again
                  code_hmac, failed_tries, locked_at
-                 scope text[]                  the choices in section 3
+                 scope text[]                  the metrics in section 3
                  data_from, data_to            data_to empty = up to now
                  expires_at                    empty = until revoked
                  revoked_at
@@ -171,7 +169,7 @@ Letters stay in Google Drive. The app holds the title, date, sender, summary and
 
 ## 7. The flow
 
-1. **Care › Doctors › Add a doctor.** Name or practice, email, code, optional end date. Period and kinds of data.
+1. **Care › Doctors › Add a doctor.** Name or practice, email, code, optional end date. Period and metrics.
 2. **Preview as doctor** if you like, then give access.
 3. **Hand over.** Copy the link or show a QR. Give the code separately, in person or by phone.
 4. **Doctor** opens the link, types email and code, reads "Check your email".
