@@ -6,6 +6,8 @@ export interface Anchor {
   readonly elapsedSec: number;
   /** Real time in milliseconds since 1970. */
   readonly at: number;
+  /** How exactly the two belong together, in seconds. A diary entry is good to a minute. One second if left out. */
+  readonly withinSec?: number;
 }
 
 /**
@@ -75,7 +77,9 @@ export function startMoment(start: StartTime, zone: string): StartMoment | null 
  * Builds the clock for a recording.
  *  - Nothing more: the file's start, read as a clock on the wall in `zone`.
  *  - One anchor: the start is corrected, the recorder's pace is trusted.
- *  - Two or more: pace is corrected too, in straight lines between the anchors.
+ *  - Two or more: pace is corrected too, in straight lines between the anchors. But only between anchors that are exact
+ *    and far enough apart to say more about the pace than a recorder's clock can be off. Two diary entries an hour apart
+ *    would stretch the recording by whole minutes, so those only correct the start.
  */
 export function makeClock(start: StartTime, zone: string, anchors: readonly Anchor[] = []): Clock | null {
   const fixed = [...anchors].sort((a, b) => a.elapsedSec - b.elapsedSec);
@@ -84,8 +88,19 @@ export function makeClock(start: StartTime, zone: string, anchors: readonly Anch
       throw new RangeError("Anchors must move forward in both the recording and real time.");
     }
   }
-  let points = fixed;
-  let basis: Clock["basis"] = fixed.length > 1 ? "matched" : "corrected";
+  const within = (anchor: Anchor) => anchor.withinSec ?? ANCHOR_SEC;
+  let points: { elapsedSec: number; at: number }[] = [];
+  let last: Anchor | null = null;
+  for (const anchor of fixed) {
+    if (last && ((within(anchor) + within(last)) / (anchor.elapsedSec - last.elapsedSec)) * 1e6 > DRIFT_PPM) continue;
+    points.push(anchor);
+    last = anchor;
+  }
+  let basis: Clock["basis"] = points.length > 1 ? "matched" : "corrected";
+  if (points.length === 1) {
+    const mean = (values: number[]) => values.reduce((sum, v) => sum + v, 0) / values.length;
+    points = [{ elapsedSec: mean(fixed.map((f) => f.elapsedSec)), at: mean(fixed.map((f) => f.at)) }];
+  }
   if (!fixed.length) {
     const stated = startMoment(start, zone);
     if (!stated) return null;
@@ -99,7 +114,7 @@ export function makeClock(start: StartTime, zone: string, anchors: readonly Anch
     const b = points[i + 1];
     return { a, msPerSec: b ? (b.at - a.at) / (b.elapsedSec - a.elapsedSec) : 1000 };
   };
-  const own = basis === "file" ? start.resolutionSec : ANCHOR_SEC;
+  const own = basis === "file" ? start.resolutionSec : Math.max(...fixed.map(within));
   return {
     basis,
     toTime(elapsedSec) {

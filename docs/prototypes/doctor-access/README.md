@@ -165,29 +165,29 @@ Lab reference ranges are stored per result, because they differ by lab.
 
 No file storage. A known file is read in the browser, the numbers are shown for checking, and only those numbers are saved.
 
-### EKG files, tried out
+### EKG files
 
-The mock-up opens an EDF file from a Bittium Faros in the browser (`ekg.js`, no library). The page streams it once from disk to build an outline and a heart rate, then reads only the seconds on screen. Nothing is uploaded, so the app never holds the recording. The doctor opens the file again on each visit.
+The mock-up opens an EKG file in the browser with [`@intake/recordings`](../../../packages/recordings/README.md), the package the app will use. It reads EDF, MIT, ISHNE, SCP, HL7, GE, Philips, DICOM and CSV files. The page streams the file once from disk to build an outline and a heart rate, then reads only the seconds on screen. Nothing is uploaded, so the app never holds the recording. The doctor opens the file again on each visit.
 
 | File | Size | Time to open |
 |---|---|---|
 | 1 hour, 1,000 samples a second | 9 MB | under 1 s |
-| 19 hours, 250 a second, untouched Faros 180 export | 45 MB | 1.3 s |
-| 72 hours, 1,000 a second (24 real hours, three times over) | 677 MB | 8 to 9 s |
+| 72 hours, 1,000 a second (24 real hours, three times over) | 677 MB | 10 s |
 
 Measured in headless Chromium on a cloud machine. The page stayed responsive throughout. Expect a 3-day, one-channel Faros file to be 105 MB at 125 samples a second or 170 MB at 250.
 
-The heart rate is worked out from the EKG in 10-second blocks:
+On the lanes:
 
-- Against the beat intervals the Faros itself stored in a [real file](https://doi.org/10.6084/m9.figshare.12646217.v6): 131 of 131 blocks within 5 bpm.
-- Against NeuroKit2 on 12 hours of [BUT QDB](https://physionet.org/content/butqdb/1.0.0/) record 100001: 99.6% within 5 bpm, one block 23 off.
-- Weak spot: in the parts experts marked as unreadable, it still gave a number for 14 of 24 blocks. It needs a stricter "not clear" test.
+- **EKG file** is the first row: button presses, rhythm notes and comments from the file, with the same cards as the log. A press is also a dashed line across all rows.
+- **A pause of the recorder stays empty.** It is not closed up, so everything after it still sits at the right time.
+- **Wrong clock.** Correct the start by hand, or open a press and pick the log entry that is the same moment. The page says how far off times can be when it is more than a few seconds.
+- **Several leads:** pick one. Leads that were calculated and not recorded say so.
+- **Something missing in a CSV** (unit, rate, which column): the page asks, and shows the first lines.
+- Times in the log marked `~` are drawn as dashed outlines.
 
-That is three recordings, two of them people and neither known to have a rhythm problem. It is not tested on irregular rhythms and is not a medical measurement, so the page says it is an estimate.
+The heart rate is worked out from the EKG in 10-second blocks. It is an estimate and not a medical measurement, and the page says so. **Ask the practice whether they can give you the raw file** (EDF, ISHNE, MIT or DICOM); many only hand out a PDF report.
 
-Also handled: the patient button on the Faros (shown as a dashed line), a file that was cut off, a file that is not an EDF, and a recorder clock that is wrong (the start time can be corrected). Not handled: EDF with gaps (EDF+D), choosing between several leads (the first is used), and closed vendor formats. **Ask the practice whether they can give you the raw EDF**; many only hand out a PDF report. [ISHNE](https://www.amps-llc.com/uploads/2017-12-7/The_ISHNE_Format.pdf) would be next.
-
-`make-sample.py` builds the sample hour. The recordings themselves are not in this repository.
+`make-sample.py` builds the sample hour, `build.sh` rebuilds `recordings.js`.
 
 Letters stay in Google Drive. The app holds the title, date, sender, summary and a link that only you can open.
 
@@ -206,7 +206,7 @@ Letters stay in Google Drive. The app holds the title, date, sender, summary and
 | | What | Needs from you |
 |---|---|---|
 | **1. Timed access and timeline** | Care window, doctors, access, sign-in, email, timeline, access log, privacy page | Resend key and sender address; cloud sync on |
-| **2. EKG on the lanes** | The recording behind the lanes, opened from the doctor's own disk and never uploaded (working in the mock-up) | Whether the practice can export EDF |
+| **2. EKG on the lanes** | The recording behind the lanes, opened from the doctor's own disk and never uploaded (working in the mock-up) | Which recorder the practice uses, and whether it can export the raw file |
 | **3. Results** | Blood tests typed or pasted in, charts per analyte, letters and referrals as Drive links | A few real reports to model on |
 | **4. More** | Genetic results | |
 

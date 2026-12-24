@@ -177,10 +177,17 @@ export async function finish(reader: RawRecording, type: DataType, more: readonl
     let done = 0;
     for (const run of channel.runs) {
       begin(run);
+      // The next stretch is fetched while this one is worked on: waiting for the disk is half of the time otherwise.
+      let ahead: Promise<Float32Array> | null = null;
       for (let from = 0; from < run.count; from += CHUNK) {
         options.signal?.throwIfAborted();
         const to = Math.min(run.count, from + CHUNK);
-        if (each) each(await load(channel, run, from, to));
+        if (each) {
+          const values = await (ahead ?? load(channel, run, from, to));
+          ahead = to < run.count ? load(channel, run, to, Math.min(run.count, to + CHUNK)) : null;
+          ahead?.catch(() => {}); // reported when it is awaited, or not needed any more
+          each(values);
+        }
         if (marks) found.push(...(await marks(run.startSec + from / run.rate, run.startSec + to / run.rate)));
         done += to - from;
         options.progress?.(done / total);

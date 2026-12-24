@@ -64,6 +64,15 @@ describe("clock", () => {
     expect(matched.uncertaintySec(86400)).toBe(1);
   });
 
+  it("does not take a pace from moments that are too inexact or too close together", () => {
+    const start = at(2026, 3, 2, 22, 0);
+    const clock = makeClock(start, BERLIN, [{ elapsedSec: 1000, at: 1_000_000, withinSec: 60 }, { elapsedSec: 1600, at: 1_720_000, withinSec: 60 }])!;
+    expect(clock.basis).toBe("corrected");
+    expect(clock.toTime(2000) - clock.toTime(1000)).toBe(1_000_000);
+    expect(clock.toTime(1000)).toBe(1_060_000); // half way between what the two say
+    expect(clock.uncertaintySec(1300)).toBe(60);
+  });
+
   it("refuses known moments that run backwards", () => {
     expect(() => makeClock(at(2026, 3, 2, 22, 0), BERLIN, [{ elapsedSec: 0, at: 1000 }, { elapsedSec: 5, at: 900 }])).toThrow(RangeError);
   });

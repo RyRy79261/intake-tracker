@@ -33,7 +33,11 @@ export class Source {
     if (end <= from) return new Uint8Array(0);
     if (end - from <= SMALL) return new Uint8Array(await this.file.slice(from, end).arrayBuffer());
     const out = new Uint8Array(end - from);
-    for (let block = Math.floor(from / BLOCK); block * BLOCK < end; block++) {
+    const first = Math.floor(from / BLOCK);
+    const last = Math.ceil(end / BLOCK);
+    // A few at the same time, but never more than are kept.
+    for (let block = first; block < last; block++) {
+      for (let next = block + 1; next < Math.min(last, block + 4); next++) void this.block(next).catch(() => {});
       const bytes = await this.block(block);
       const at = block * BLOCK;
       const a = Math.max(from, at);

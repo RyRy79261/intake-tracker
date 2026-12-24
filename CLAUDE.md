@@ -43,6 +43,10 @@ Workflow: edit `src/db/schema.ts`, run `pnpm db:generate` (emits a numbered SQL 
 
 `journalEntries` (types in `@intake/types/records`, rules in `@intake/core/journal`, service `lib/journal-service.ts`, window `components/journal/`) is the one table whose text is encrypted at rest: `lib/server/field-vault.ts` encrypts its `words` and `finding` in `/api/sync/push` and decrypts them in `/api/sync/pull` (`ENCRYPTED_FIELDS`). Any new server code that reads `journal_entries` must decrypt with it, and a tombstone must keep no content (`BLANK_WHEN_DELETED`, `retireChanges`).
 
+### Recordings (EKG files)
+
+`packages/recordings` (`@intake/recordings`) opens EKG files of any common format in the browser and returns one shape; nothing is uploaded. A reader in `src/formats/` only lists channels and loads samples; time, gaps, marks and heart rate are shared. Real time comes only from `makeClock`. Read its `README.md` before changing it. The app does not use it yet: when it does, add it to `transpilePackages` in `apps/web/next.config.mjs`. After a change run `docs/prototypes/doctor-access/build.sh`, which rebuilds the mock-up's copy.
+
 ### Service Layer
 
 Each data domain has a service file in `src/lib/` (e.g., `intake-service.ts`, `medication-service.ts`, `health-service.ts`) that handles CRUD operations against Dexie. Corresponding React Query hooks in `src/hooks/` (e.g., `use-intake-queries.ts`, `use-medication-queries.ts`) wrap service calls with cache invalidation.
