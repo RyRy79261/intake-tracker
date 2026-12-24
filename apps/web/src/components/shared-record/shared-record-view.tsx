@@ -6,6 +6,7 @@ import type { MetricKey } from "@/lib/care/metrics";
 import { getDeviceTimezone, zonedWallClockToInstant } from "@/lib/timezone";
 import { Ekg } from "@/components/shared-record/ekg";
 import { EkgBar } from "@/components/shared-record/ekg-bar";
+import { entriesOf, laneRows } from "@/components/shared-record/entries";
 import { Lanes, clampSpan, meetsReach, reachOf, type Span } from "@/components/shared-record/lanes";
 import { Log, isNear } from "@/components/shared-record/log";
 import { MetricFilter } from "@/components/shared-record/metric-filter";
@@ -26,7 +27,7 @@ interface Props {
 
 /**
  * What a doctor reads: a log by day, and on a wide screen the same entries on
- * lanes with an EKG file behind them. Used by the doctor's page and by
+ * lanes with an EKG file above them. Used by the doctor's page and by
  * "Preview as doctor".
  */
 export function SharedRecordView({ scope, period, timeline, onEarlier }: Props) {
@@ -47,6 +48,8 @@ export function SharedRecordView({ scope, period, timeline, onEarlier }: Props) 
 
   const shown = useMemo(() => (picked ? scope.filter((k) => picked.includes(k)) : scope), [picked, scope]);
   const rows = useMemo(() => timeline.rows.filter((r) => shown.includes(r.metric)), [timeline.rows, shown]);
+  const entries = useMemo(() => entriesOf(rows), [rows]);
+  const marks = useMemo(() => laneRows(rows), [rows]);
   const total = scope.reduce((n, k) => n + (timeline.counts[k] ?? 0), 0);
   const wide = width >= WIDE;
   const lanes = view === "Lanes" && wide;
@@ -106,7 +109,7 @@ export function SharedRecordView({ scope, period, timeline, onEarlier }: Props) 
     },
   };
   const find = total > 0 && (
-    <Find rows={timeline.rows} zone={zone} found={found} slim={lanes} near={found === null ? 0 : rows.filter((r) => isNear(r, found)).length} onJump={jump} />
+    <Find rows={timeline.rows} zone={zone} found={found} slim={lanes} near={found === null ? 0 : entries.filter((e) => isNear(e, found)).length} onJump={jump} />
   );
 
   return (
@@ -165,11 +168,11 @@ export function SharedRecordView({ scope, period, timeline, onEarlier }: Props) 
         </div>
       )}
       {lanes && (rows.length > 0 || open) ? (
-        <Lanes rows={rows} zone={zone} ekg={ekg} open={open} found={found} span={span} onSpan={setSpan} pinned={pinned} onPin={setPinned}>
+        <Lanes rows={marks} zone={zone} ekg={ekg} open={open} found={found} span={span} onSpan={setSpan} pinned={pinned} onPin={setPinned}>
           {find}
         </Lanes>
       ) : rows.length > 0 ? (
-        <Log rows={rows} zone={zone} found={found} />
+        <Log rows={entries} zone={zone} found={found} />
       ) : (
         <p className="sr-in">{shown.some((k) => timeline.counts[k])
             ? "Only earlier records match your filter. Load them with Show earlier."
@@ -236,7 +239,7 @@ function Find({ rows, zone, found, near, slim, onJump }: FindProps) {
           </button>
         ) : (
           <p role="status">
-            {plural(near, "record")} within 30 min of <b className="font-mono">{clock(found, zone)}</b>.{" "}
+            {near} {near === 1 ? "entry" : "entries"} within 30 min of <b className="font-mono">{clock(found, zone)}</b>.{" "}
             <button type="button" className="plain" onClick={() => onJump(null)}>
               Clear
             </button>

@@ -1,12 +1,12 @@
 "use client";
 
 import { Fragment, memo, useEffect, useRef, type CSSProperties } from "react";
-import type { TimelineRow } from "@/lib/care/contract";
 import { METRICS } from "@/lib/care/metrics";
+import type { Entry } from "@/components/shared-record/entries";
 import { MIN, clock, dayKey, dayText, offsetMs, zoneName } from "@/components/shared-record/time";
 
 /** "Around this time" means within half an hour. */
-export const isNear = (row: TimelineRow, found: number | null): boolean =>
+export const isNear = (row: Entry, found: number | null): boolean =>
   found !== null && row.exact !== "day" && Math.abs(row.at - found) <= 30 * MIN;
 
 function distance(ms: number): string {
@@ -14,8 +14,8 @@ function distance(ms: number): string {
   return min === 0 ? "same time" : `${Math.abs(min)} min ${min < 0 ? "before" : "after"}`;
 }
 
-/** Every entry as a line, oldest first, under a heading per day. */
-export const Log = memo(function Log({ rows, zone, found }: { rows: readonly TimelineRow[]; zone: string; found: number | null }) {
+/** Every entry, oldest first, under a heading per day. */
+export const Log = memo(function Log({ rows, zone, found }: { rows: readonly Entry[]; zone: string; found: number | null }) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (found === null || !rows.length) return;
@@ -47,8 +47,12 @@ export const Log = memo(function Log({ rows, zone, found }: { rows: readonly Tim
                 </time>
               )}
               <div>
-                <b>{row.title}</b>
-                {row.detail && <small>{row.detail}</small>}
+                {row.lines.map((line, i) => (
+                  <p key={i}>
+                    <b>{line.title}</b> {line.detail && <small>{line.detail}</small>}
+                  </p>
+                ))}
+                {row.totals && <small className="totals">{row.totals}</small>}
                 {elsewhere && row.exact !== "day" && <small>{zoneName(row.zone)} time</small>}
               </div>
               <em>{near ? distance(row.at - found!) : ""}</em>

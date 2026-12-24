@@ -11,7 +11,7 @@ const form = (over: Partial<DoctorForm> = {}): DoctorForm => ({
 });
 const doctor = (over: Partial<Doctor> = {}): Doctor => ({
   id: "1", name: "Dr A", email: "a@example.com", scope: ["bp"], dataFrom: Date.UTC(2027, 0, 11, 23), dataTo: Date.UTC(2027, 0, 13, 23),
-  expiresAt: null, status: "active", triesLeft: 10, lastSignIn: null, ...over,
+  expiresAt: null, patientName: "", emailSubject: "", note: "", status: "active", triesLeft: 10, lastSignIn: null, ...over,
 });
 const request = (f: DoctorForm, was?: Doctor) => {
   const got = checkForm(f, BERLIN, was, NOW);
@@ -27,7 +27,7 @@ describe("the form", () => {
   it("turns days into the first moment and the moment after the last day", () => {
     expect(request(form({ ends: "2027-01-14" }))).toEqual({
       name: "Dr A", email: "a@example.com", code: "4827 1950", scope: ["bp"],
-      dataFrom: Date.UTC(2027, 0, 11, 23), dataTo: Date.UTC(2027, 0, 13, 23), expiresAt: Date.UTC(2027, 0, 14, 23),
+      dataFrom: Date.UTC(2027, 0, 11, 23), dataTo: Date.UTC(2027, 0, 13, 23), expiresAt: Date.UTC(2027, 0, 14, 23), patientName: "", emailSubject: "", note: "",
     });
     expect(request(form({ from: "", to: "" }))).toMatchObject({ dataFrom: 0, dataTo: null, expiresAt: null });
   });

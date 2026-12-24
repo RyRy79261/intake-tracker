@@ -1480,6 +1480,12 @@ export const shareGrants = pgTable(
     linkEnc: text("link_enc").notNull(),
     /** HMAC of the code, keyed from the server secret. */
     codeHmac: text("code_hmac").notNull(),
+    /** Encrypted: the owner's name, as the sign-in email gives it. Empty: none. */
+    patientName: text("patient_name").notNull().default(""),
+    /** Encrypted: the subject of that email. Empty: the standard one. */
+    emailSubject: text("email_subject").notNull().default(""),
+    /** Encrypted: the owner's words to the doctor, sent in the sign-in email. Empty: none. */
+    note: text("note").notNull().default(""),
     /** Wrong tries since the code was set; at the limit `locked_at` is set. */
     failedTries: integer("failed_tries").notNull().default(0),
     lockedAt: bigint("locked_at", { mode: "number" }),

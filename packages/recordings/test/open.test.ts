@@ -81,6 +81,17 @@ describe.each(["faros180.edf", "besa-edfplus.edf", "example.scp", "hl7.xml", "mu
 });
 
 describe("the outline and the heart rate", () => {
+  it("is right from the first seconds after the electrodes go on, with tall waves after each beat", async () => {
+    // As a Faros left on a table and then put on: a minute of faint noise, then beats a hundred times stronger.
+    const wave = (t: number, at: number, width: number) => Math.exp(-(((t - at) / width) ** 2));
+    const worn = (t: number) => 1500 * wave(t, 0.2, 0.012) + 700 * wave(t, 0.5, 0.05);
+    const signals = [{ label: "ECG", n: 250, value: (s: number, i: number) => Math.round(s < 60 ? 15 * Math.sin(i * 7.3 + s) : worn((s + i / 250) % 1)) }];
+    const recording = await ready(named("on.edf", makeEdf({ onsets: Array.from({ length: 120 }, (_, s) => s), signals })));
+    const { heartRate } = await recording.overview("ECG");
+    for (const bpm of heartRate.slice(7)) expect(bpm).toBeCloseTo(60, 0);
+    expect(Number.isNaN(heartRate[6]) || Math.abs(heartRate[6]! - 60) < 5).toBe(true);
+  });
+
   const rate = 250;
   const beating = (seconds: number, every: (sec: number) => number, noise = 0) => {
     let phase = 0;
@@ -107,6 +118,17 @@ describe("the outline and the heart rate", () => {
     const marked = [...(await recording.marks()).beatSets[0]!.atSec];
     expect(beatsSec.length).toBe(marked.length);
     expect(Math.max(...marked.map((t) => Math.min(...[...beatsSec].map((b) => Math.abs(b - t)))))).toBeLessThan(0.05);
+  });
+
+  it("is not thrown off by four jolts far apart", async () => {
+    // Faint beats, then four seconds of flat signal around each jolt, then the same beats.
+    const wave = (t: number, at: number, width: number) => Math.exp(-(((t - at) / width) ** 2));
+    const jolts = (sec: number) => sec >= 60 && sec < 80;
+    const at = (t: number) => (jolts(t) ? 25_000 * wave((t - 60) % 5, 2.5, 0.012) : 150 * wave(t % 1, 0.2, 0.012));
+    const signals = [{ label: "ECG", n: rate, value: (s: number, i: number) => Math.round(at(s + i / rate)) }];
+    const recording = await ready(named("jolts.edf", makeEdf({ onsets: Array.from({ length: 160 }, (_, s) => s), signals })));
+    const { beatsSec } = await recording.overview("ECG");
+    expect([...beatsSec].filter((t) => t >= 90 && t < 150)).toHaveLength(60);
   });
 
   it("says nothing where there is only noise", async () => {

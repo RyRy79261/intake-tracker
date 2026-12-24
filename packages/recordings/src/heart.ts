@@ -25,6 +25,9 @@ function biquad(hz: number, rate: number, high: boolean): (x: number) => number 
 /** A beat needs this share of the usual energy, or `LOW` of that when one is overdue by `OVERDUE` times the usual pace. */
 const LEVEL = 0.2;
 const LOW = 0.4;
+/** This many beats in a row, each this many times stronger than expected, are a new signal and not a jolt. */
+const JUMPS = 4;
+const JUMP = 6;
 const LEARN_SEC = 3;
 const OVERDUE = 1.5;
 const CLEAR = 4.5;
@@ -71,6 +74,7 @@ export class HeartFinder {
 
     // Recent beat distances, and the best peak that was turned down since the last beat: see `overdue`.
     let pace = 0;
+    let strong: number[] = [];
     let spare: { at: number; energy: number; height: number; sec: number } | null = null;
 
     const describe = (energy: number) => {
@@ -96,6 +100,9 @@ export class HeartFinder {
       this.heights.push(beat.height);
       lastBeat = beat.at;
       signal += (Math.min(beat.energy, 4 * signal || beat.energy) - signal) / 8;
+      // One jolt must not set the level. Beat after beat far above it is the electrodes going on: learn it anew.
+      strong = beat.energy > JUMP * signal ? [...strong, beat.energy] : [];
+      if (strong.length === JUMPS) { signal = median(strong); strong = []; }
       spare = null;
     };
     const settle = () => {

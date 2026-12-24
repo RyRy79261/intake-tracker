@@ -6,6 +6,7 @@ import { buildSignInEmail, isEmailReady, sendSignInEmail } from "@/lib/server/ca
 import { renderEmail } from "@/lib/server/care/email-layout";
 
 const URL_ = "https://app.test/shared/open#token";
+const MAIL = { to: "d@example.com", url: URL_, patientName: "", emailSubject: "", note: "" };
 const fetchMock = vi.fn<typeof fetch>();
 const logged = () => vi.mocked(console.error).mock.calls.flat().join(" ");
 
@@ -29,7 +30,7 @@ const reply = (status: number, body: object = {}) => new Response(JSON.stringify
 describe("sendSignInEmail", () => {
   it("sends one message to one address, with an idempotency key and both parts", async () => {
     fetchMock.mockResolvedValue(reply(200, { id: "1" }));
-    expect(await sendSignInEmail("d@example.com", URL_, "hash")).toBe(true);
+    expect(await sendSignInEmail(MAIL, "hash")).toBe(true);
     const [url, init] = fetchMock.mock.calls[0]!;
     expect(url).toBe("https://api.resend.com/emails");
     expect(init!.headers).toMatchObject({ Authorization: "Bearer re_key", "Idempotency-Key": "share-link/hash" });
@@ -43,7 +44,7 @@ describe("sendSignInEmail", () => {
     for (const first of [() => reply(429), () => reply(503), () => reply(409, { name: "concurrent_idempotent_requests" }), () => { throw new TypeError("offline"); }]) {
       fetchMock.mockReset();
       fetchMock.mockImplementationOnce(async () => first()).mockResolvedValueOnce(reply(200));
-      expect(await sendSignInEmail("d@example.com", URL_, "hash")).toBe(true);
+      expect(await sendSignInEmail(MAIL, "hash")).toBe(true);
       const keys = fetchMock.mock.calls.map(([, init]) => (init!.headers as Record<string, string>)["Idempotency-Key"]);
       expect(keys).toEqual(["share-link/hash", "share-link/hash"]);
     }
@@ -51,7 +52,7 @@ describe("sendSignInEmail", () => {
 
   it("gives up on a refusal, and logs neither the address nor the link", async () => {
     fetchMock.mockResolvedValue(reply(422, { name: "validation_error", message: "d@example.com is not valid" }));
-    expect(await sendSignInEmail("d@example.com", URL_, "hash")).toBe(false);
+    expect(await sendSignInEmail(MAIL, "hash")).toBe(false);
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(logged()).toContain("422 validation_error");
     expect(logged()).not.toMatch(/d@example|token/);
@@ -60,7 +61,7 @@ describe("sendSignInEmail", () => {
   it("says no when it is not set up", async () => {
     vi.stubEnv("RESEND_API_KEY", "");
     expect(isEmailReady()).toBe(false);
-    expect(await sendSignInEmail("d@example.com", URL_, "hash")).toBe(false);
+    expect(await sendSignInEmail(MAIL, "hash")).toBe(false);
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
@@ -69,11 +70,11 @@ describe("sendSignInEmail", () => {
     vi.stubEnv("CARE_MAIL_CAPTURE_FILE", file);
     vi.stubEnv("VERCEL", "1");
     fetchMock.mockResolvedValue(reply(200));
-    await sendSignInEmail("d@example.com", URL_, "hash");
+    await sendSignInEmail(MAIL, "hash");
     expect(existsSync(file)).toBe(false);
     expect(fetchMock).toHaveBeenCalledTimes(1);
     vi.stubEnv("VERCEL", "");
-    await sendSignInEmail("d@example.com", URL_, "hash");
+    await sendSignInEmail(MAIL, "hash");
     expect(existsSync(file)).toBe(true);
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
@@ -81,8 +82,36 @@ describe("sendSignInEmail", () => {
 
 it("escapes everything put into the layout", () => {
   const html = renderEmail({
-    title: "<b>t</b>", paragraphs: ["<i>p</i>"], button: { text: "<u>b</u>", url: 'https://x/"><script>' }, afterButton: ["&"], footer: "'f'",
+    preview: "<s>",
+    title: "<b>t</b>",
+    intro: "<i>p</i>",
+    note: { label: "<em>", text: "<img src=x>\n<b>two</b>" },
+    button: { text: "<u>b</u>", url: 'https://x/"><script>' },
+    facts: [["<b>", "<i>"]],
+    otherwise: "&",
+    sections: [{ title: "<b>", text: "<i>" }],
+    footer: "'f'",
   });
-  expect(html).not.toMatch(/<b>|<i>|<u>|<script/i);
-  expect(buildSignInEmail(URL_).subject).toBe("Your link to the shared record");
+  expect(html).not.toMatch(/<b>|<i>|<u>|<s>|<em>|<img|<script/i);
+  expect(html).toContain("&lt;img src=x&gt;<br>&lt;b&gt;two&lt;/b&gt;");
+});
+
+it("carries the owner's name and note in both parts, and no empty blocks without them", () => {
+  const note = "Palpitations since May.\nPlease look at 12 January.";
+  const full = buildSignInEmail({ url: URL_, patientName: "Sam O'Neil", emailSubject: "", note });
+  expect(full.subject).toBe("Patient Sam O'Neil - intake data for EKG insights");
+  expect(full.text).toContain("The health record of Sam O'Neil is ready.");
+  expect(full.text).toContain(`A note from Sam O'Neil:\n${note}`);
+  expect(full.html).toContain("The health record of Sam O&#39;Neil is ready");
+  expect(full.html).toContain("Palpitations since May.<br>Please look at 12 January.");
+
+  expect(buildSignInEmail({ url: URL_, patientName: "Sam", emailSubject: "For Tuesday", note }).subject).toBe("For Tuesday");
+
+  const bare = buildSignInEmail({ url: URL_, patientName: "", emailSubject: "", note: "" });
+  expect(bare.subject).toBe("Intake data for EKG insights");
+  for (const part of [bare.text, bare.html]) {
+    expect(part).not.toMatch(/A note from|Patient/);
+    expect(part).toContain("What is Intake Tracker?");
+    expect(part).toContain("Open EKG file");
+  }
 });

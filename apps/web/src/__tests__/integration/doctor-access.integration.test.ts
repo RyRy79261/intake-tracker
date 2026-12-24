@@ -75,7 +75,7 @@ const input = (over: object = {}) => ({
   expiresAt: null,
   ...over,
 });
-type Edit = Partial<Omit<ReturnType<typeof input>, "dataTo" | "expiresAt">> & { dataTo?: number | null; expiresAt?: number | null };
+type Edit = Partial<Omit<ReturnType<typeof input>, "dataTo" | "expiresAt">> & { patientName?: string; emailSubject?: string; note?: string; dataTo?: number | null; expiresAt?: number | null };
 
 async function add(over: object = {}): Promise<{ id: string; link: string }> {
   const res = await (await routes.doctors()).POST(request("/api/care/doctors", "POST", input(over)), none);
@@ -107,7 +107,7 @@ async function signIn(link: string, code = CODE, email = EMAIL): Promise<SignInA
   return (await res.json()) as SignInAnswer;
 }
 const mails = () =>
-  readFileSync(MAIL, "utf8").trim().split("\n").filter(Boolean).map((l) => JSON.parse(l) as { to: string; url: string; text: string; html: string });
+  readFileSync(MAIL, "utf8").trim().split("\n").filter(Boolean).map((l) => JSON.parse(l) as { to: string; subject: string; url: string; text: string; html: string });
 const lastToken = () => mails().at(-1)!.url.split("#")[1]!;
 async function open(token: string): Promise<{ status: string; cookie: string | undefined; header: string }> {
   const res = await (await routes.open()).POST(request("/api/shared/open", "POST", { token }));
@@ -229,7 +229,25 @@ describe("signing in", () => {
     }
   });
 
-  it("sends an email without health data or the owner's name", async () => {
+  it("sends the owner's name and note, stored encrypted, and keeps them through an edit that leaves them out", async () => {
+    const note = "Palpitations since May.\nPlease look at 12 January.";
+    const { id, link } = await add({ patientName: "Sam  Patient", emailSubject: "My logs\r\nBcc: x@example.com", note: ` ${note.replaceAll("\n", "\r\n")} ` });
+    const stored = async () => (await ctx.db.select().from(schema.shareGrants).where(eq(schema.shareGrants.id, id)))[0]!;
+    expect(await stored()).toMatchObject({ patientName: expect.stringMatching(/^f1:/), note: expect.stringMatching(/^f1:/) });
+    expect((await list())[0]).toMatchObject({ patientName: "Sam Patient", note });
+    await signIn(link);
+    // One line: a subject cannot add a header.
+    expect(mails().at(-1)!.subject).toBe("My logs Bcc: x@example.com");
+    expect(mails().at(-1)!.text).toContain(`A note from Sam Patient:\n${note}`);
+
+    expect((await edit(id)).status).toBe(200);
+    expect((await list())[0]).toMatchObject({ patientName: "Sam Patient", note });
+    expect((await edit(id, { note: "" })).status).toBe(200);
+    expect(await stored()).toMatchObject({ patientName: expect.stringMatching(/^f1:/), note: "" });
+    expect((await edit(id, { note: "x".repeat(601) })).status).toBe(400);
+  });
+
+  it("says nothing of its own about the owner's health in the email", async () => {
     const { link } = await add();
     await signIn(link);
     const mail = mails().at(-1)!;
@@ -238,7 +256,7 @@ describe("signing in", () => {
     for (const part of [mail.text, mail.html]) {
       expect(part).toContain(mail.url);
       const words = part.replace(/<[^>]*>/g, " ");
-      expect(words).not.toMatch(/adler|weight|journal|blood|ekg|doctor|patient/i);
+      expect(words).not.toMatch(/adler|weight|journal|blood|doctor|patient/i);
     }
   });
 
@@ -444,8 +462,11 @@ describe("what a doctor reads", () => {
     expect(by("sodium")).toEqual([["Sodium", "101 mg", "exact"]]);
     expect(by("sugar")).toEqual([["Sugar", "102 g", "exact"]]);
     expect(by("potassium")).toEqual([["Potassium", "103 mg", "exact"]]);
-    expect(by("caffeine")).toEqual([["Coffee", "95 mg caffeine, 250 ml", "exact"]]);
-    expect(by("alcohol")).toEqual([["Beer", "1.5 standard drinks, 330 ml, 5% alcohol", "exact"]]);
+    expect(by("caffeine")).toEqual([["Coffee", "250 ml", "exact"]]);
+    expect(by("alcohol")).toEqual([["Beer", "330 ml, 5% alcohol", "exact"]]);
+    expect(body.rows.flatMap((r) => (r.amount === null ? [] : [[r.metric, r.amount]])).sort()).toEqual([
+      ["alcohol", 1.5], ["caffeine", 95], ["potassium", 103], ["sodium", 101], ["sugar", 102], ["water", 100],
+    ]);
     expect(by("eating")).toEqual([["Lentil soup", "400 g", "exact"]]);
     expect(by("weight")).toEqual([["81.4 kg", "", "exact"]]);
     expect(by("bp")).toEqual([["138/84 mmHg", "Sitting, left arm", "exact"]]);

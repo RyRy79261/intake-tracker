@@ -58,6 +58,8 @@ async function giveAccess(page: Page, care: Locator, email: string, metrics: rea
   await care.getByLabel("Doctor or practice").fill(nameOf(email));
   await care.getByLabel("Their email").fill(email);
   await care.getByLabel(/^Code/).fill(CODE);
+  await care.getByLabel("Your name, as they know you").fill("Sam Patient");
+  await care.getByLabel("Note (optional)").fill("Please look at Monday afternoon.");
   await care.getByLabel("Logs from").fill("2026-01-12");
   await care.getByLabel("Logs to").fill("2026-01-13");
   await care.getByRole("button", { name: "Filter" }).click();
@@ -120,12 +122,14 @@ test("a doctor signs in with link, email and code, and reads only what was picke
   await expect(care.getByRole("listitem")).toContainText(["Viewed the record", "Signed in", "Sign-in link emailed", "You gave access"]);
 });
 
-test("the email says nothing about health or people", async ({ page, care, doctor, email }) => {
+test("the email has the subject, the name and the note, and nothing from the record", async ({ page, care, doctor, email }) => {
   const link = await giveAccess(page, care, email, ["Journal"]);
   await askForEmail(doctor, link, email);
   await expect(doctor.getByRole("heading", { name: "Check your email" })).toBeVisible();
   const [mail, ...more] = mailsTo(email);
   expect(more).toEqual([]);
+  expect(mail!.subject).toBe("Patient Sam Patient - intake data for EKG insights");
+  expect(mail!.text).toContain("A note from Sam Patient:\nPlease look at Monday afternoon.");
   expect(`${mail!.subject} ${mail!.text}`).not.toMatch(/journal|heart/i);
   expect(`${mail!.subject} ${mail!.text}`).not.toContain(nameOf(email));
 });
@@ -218,6 +222,8 @@ test("the doctor filters by metric and jumps to a time", async ({ page, care, do
   await signIn(doctor, link, email);
   const entries = doctor.locator(".sr-ev");
   await expect(entries).toHaveCount(8);
+  // A meal is one entry, with a total per metric.
+  await expect(entries.filter({ hasText: "Lentil soup" })).toContainText("Sodium 850 mg, Sugar 6 g");
 
   await doctor.getByRole("button", { name: "Filter" }).click();
   const filter = doctor.getByRole("dialog", { name: "Filter" });
@@ -238,11 +244,11 @@ test("the doctor filters by metric and jumps to a time", async ({ page, care, do
   await doctor.getByLabel("Day").fill("2026-01-12");
   await doctor.getByLabel("Time").fill("14:30");
   await doctor.getByRole("button", { name: "Jump to time" }).click();
-  await expect(doctor.getByRole("status").filter({ hasText: "2 records within 30 min of 14:30" })).toBeVisible();
+  await expect(doctor.getByRole("status").filter({ hasText: "2 entries within 30 min of 14:30" })).toBeVisible();
   await expect(doctor.locator(".sr-ev.hit")).toContainText(["1 min before", "18 min after"]);
 });
 
-test("an EKG file sits behind the lanes and never leaves the computer", async ({ page, care, doctor, email }) => {
+test("an EKG file is drawn above the lanes and never leaves the computer", async ({ page, care, doctor, email }) => {
   const link = await giveAccess(page, care, email, ["Journal", "Blood pressure"]);
   await signIn(doctor, link, email);
   // The button is there from the start; opening a file goes to Lanes.
@@ -257,7 +263,21 @@ test("an EKG file sits behind the lanes and never leaves the computer", async ({
 
   // The button press is on the axis, at the time the file gives.
   const lanes = doctor.getByTestId("lanes");
-  await expect(lanes.getByRole("button", { name: "EKG file, Mon 12 Jan, 14:30:00, Button pressed" })).toBeVisible();
+  await expect(lanes.getByRole("button", { name: "EKG marks, Mon 12 Jan, 14:30:00, Button pressed" })).toBeVisible();
+
+  // One view at a time, each on its own scale. The EKG opens close up, on EKG paper; going back restores the time shown.
+  const views = doctor.getByRole("group", { name: "View of the EKG file" });
+  const all = doctor.getByRole("button", { name: "All", exact: true });
+  const wide = await all.getAttribute("aria-pressed");
+  await expect(views.getByRole("button", { pressed: true })).toHaveText(["Heart rate"]);
+  await views.getByRole("button", { name: "EKG" }).click();
+  await expect(views.getByRole("button", { pressed: true })).toHaveText(["EKG"]);
+  await expect(doctor.getByRole("button", { name: "10 s", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(lanes.getByText("Small box 0.04 s, 0.1 mV.")).toBeVisible();
+  await views.getByRole("button", { name: "Heart rate" }).click();
+  await expect(all).toHaveAttribute("aria-pressed", wide!);
+  await expect(doctor.getByText("Heart rate 60 to 120 bpm here")).toBeVisible();
+  await expect(lanes.locator(".sr-tag", { hasText: "138/84 mmHg" })).toBeVisible();
 
   // Point at an entry: a card. Click: it stays. Its heart rate is read from the EKG.
   const dot = lanes.getByRole("button", { name: /Heart pounding$/ });
@@ -275,7 +295,7 @@ test("an EKG file sits behind the lanes and never leaves the computer", async ({
   expect(await kept.locator("> div").evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
 
   // Close up the samples are drawn, and dragging moves the time.
-  await doctor.getByRole("button", { name: "10 s", exact: true }).click();
+  await kept.getByRole("button", { name: "Show the EKG" }).click();
   const ticks = lanes.locator(".sr-ticks");
   await expect(ticks).toContainText("14:29:01");
   await expect
@@ -293,9 +313,9 @@ test("an EKG file sits behind the lanes and never leaves the computer", async ({
   // The recorder's clock was an hour off: correct the start.
   await doctor.getByLabel("Starts").fill("2026-01-12T13:00:00");
   await doctor.getByLabel("Starts").press("Enter");
-  await expect(lanes.getByRole("button", { name: /^EKG file, Mon 12 Jan, 13:30:00/ })).toBeVisible();
+  await expect(lanes.getByRole("button", { name: /^EKG marks, Mon 12 Jan, 13:30:00/ })).toBeVisible();
   await doctor.getByRole("button", { name: "Use the file's time" }).click();
-  await expect(lanes.getByRole("button", { name: /^EKG file, Mon 12 Jan, 14:30:00/ })).toBeVisible();
+  await expect(lanes.getByRole("button", { name: /^EKG marks, Mon 12 Jan, 14:30:00/ })).toBeVisible();
   expect(sent).toEqual([]);
 });
 

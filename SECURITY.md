@@ -62,7 +62,7 @@ and `/api/shared/*` (doctor).
   of the picked metrics in the picked period. Notes, AI input, device ids and
   skip reasons are never sent.
 - **Stored:** link, emailed links and sessions as hashes, the code as a keyed
-  hash; name, email and the link that can be copied again are encrypted with
+  hash; name, email, the owner's name, subject and note, and the link that can be copied again are encrypted with
   the field vault. The access log keeps no IP addresses. The daily clean-up
   removes used links and old sessions, and an access a year after it ended.
   Deleting the account, or turning cloud sync back to this device only,
@@ -72,7 +72,10 @@ and `/api/shared/*` (doctor).
   `noindex`, `no-referrer` and `no-store`. An EKG file the doctor opens is
   read in the browser and is never uploaded.
 - **The email** goes out through Resend (kept there 30 days, in the US) and
-  holds no health data and no patient name.
+  holds no health data of its own. The owner can add their name, a
+  subject and a note (`patient_name`, `email_subject` and `note` in
+  `share_grants`, encrypted in the database), which
+  are sent in that email as written; the form says so.
 - **Not covered:** someone with the link, the code and the doctor's inbox, and
   screenshots or printouts made while access was on.
 

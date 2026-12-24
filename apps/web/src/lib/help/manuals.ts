@@ -538,7 +538,7 @@ export const MANUALS: Manual[] = [
         body: "You need to be signed in with cloud sync on: the doctor reads the copy on the server.",
         steps: [
           "Open Care and tap Add a doctor.",
-          "Enter the doctor or practice, their email, and a code. Make one gives you eight digits. The end date is optional.",
+          "Enter the doctor or practice, their email, and a code. Make one gives you eight digits. The end date is optional, and so are your name, a subject line and a note, which go into the email with their sign-in link.",
           "Set the period under Logs from and Logs to. Leave Logs to empty to keep new entries coming.",
           "Tap Filter, pick the metrics they can see, then Apply filter. The number on each is how many records it has.",
           "Tap Preview as doctor to see exactly what they get.",
@@ -551,7 +551,7 @@ export const MANUALS: Manual[] = [
       },
       {
         heading: "What the doctor does",
-        body: "They open the link and enter their email and the code. An email brings a second link, which works once within 10 minutes. After that they can read for 3 hours, then sign in the same way again.\n\nThe log is in time order, and they can jump to a time, filter by metric and print. On a wider screen, Lanes puts the entries on a time axis. There they can open an EKG file from their own computer behind your entries. The file is not uploaded.",
+        body: "They open the link and enter their email and the code. An email brings a second link, which works once within 10 minutes. After that they can read for 3 hours, then sign in the same way again.\n\nThe log is in time order, and they can jump to a time, filter by metric and print. On a wider screen, Lanes puts the entries on a time axis. There they can open an EKG file from their own computer, drawn above your entries on the same time axis, and switch between heart rate, EKG and movement. The file is not uploaded.",
       },
       {
         heading: "If you wear a heart monitor",

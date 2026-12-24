@@ -124,7 +124,6 @@ function OpenBar({
   onRemove,
 }: Pick<Props, "ekg" | "meets" | "onStart" | "onFileTime" | "onRemove"> & { open: OpenEkg }) {
   const { info, overview, clock, fixes, marks } = open;
-  const leads = info.channels.filter((c) => c.kind === "ecg");
   const pressed = marks.some((m) => m.marker.kind === "button");
   const about = [
     ...info.warnings.map((w) => w.text),
@@ -144,19 +143,6 @@ function OpenBar({
           {overview.lostSec >= 1 && `, ${lengthText(overview.lostSec)} without signal`}
         </span>
       </span>
-      {leads.length > 1 && (
-        <label>
-          Lead
-          <select value={overview.channel} onChange={(e) => void ekg.showLead(e.target.value)}>
-            {leads.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.label || c.id}
-                {(c.origin === "derived" || c.origin === "rebuilt") && " (calculated)"}
-              </option>
-            ))}
-          </select>
-        </label>
-      )}
       {/* Taken over when the person is done, not on every key: a half-typed year is a valid date. */}
       <label>
         Starts

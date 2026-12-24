@@ -64,12 +64,12 @@ const spanOf = (p: Period, now: number, before?: number | null): Span => ({
   to: Math.min(p.dataTo ?? Infinity, now + 1, before ?? Infinity),
 });
 
-type RowFields = Pick<TimelineRow, "title" | "detail"> & Partial<Pick<TimelineRow, "exact">>;
+type RowFields = Pick<TimelineRow, "title" | "detail"> & Partial<Pick<TimelineRow, "exact" | "amount">>;
 const row = (
   metric: MetricKey,
   r: { id: string; timestamp: number; timezone: string },
   fields: RowFields,
-): TimelineRow => ({ id: `${metric}-${r.id}`, metric, at: r.timestamp, zone: safeZone(r.timezone), exact: "exact", ...fields });
+): TimelineRow => ({ id: `${metric}-${r.id}`, metric, at: r.timestamp, zone: safeZone(r.timezone), exact: "exact", amount: null, ...fields });
 
 /** Live rows of one person inside the span. */
 const live = (t: { userId: PgColumn; deletedAt: PgColumn }, userId: string) =>
@@ -92,7 +92,7 @@ const readIntake: Reader = async (userId, span, scope) => {
     const key = keys.find((k) => INTAKE_TYPE[k] === r.type);
     if (!key) return [];
     const unit = { water: "ml", sodium: "mg", sugar: "g", potassium: "mg" }[key];
-    return [row(key, r, { title: sentence(key), detail: `${num(r.amount)} ${unit}` })];
+    return [row(key, r, { title: sentence(key), detail: `${num(r.amount)} ${unit}`, amount: r.amount })];
   });
 };
 
@@ -120,12 +120,9 @@ const readSubstances: Reader = async (userId, span, scope) => {
     const key = keys.find((k) => k === r.type);
     if (!key) return [];
     const volume = r.volumeMl ? `${num(r.volumeMl)} ml` : null;
-    const amount =
-      key === "caffeine"
-        ? r.amountMg !== null && `${num(r.amountMg)} mg caffeine`
-        : r.drinks !== null && `${num(r.drinks)} standard drink${r.drinks === 1 ? "" : "s"}`;
+    const amount = key === "caffeine" ? r.amountMg : r.drinks;
     const abv = key === "alcohol" && r.abvPercent ? `${num(r.abvPercent)}% alcohol` : null;
-    return [row(key, r, { title: r.description.trim() || sentence(key), detail: joined(amount, volume, abv) })];
+    return [row(key, r, { title: r.description.trim() || sentence(key), detail: joined(volume, abv), amount })];
   });
 };
 

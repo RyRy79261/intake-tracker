@@ -211,8 +211,14 @@
 .sr-ev b {
   font-weight: 600;
 }
-.sr-ev small {
+.sr-ev p {
+  margin: 0;
+}
+.sr-ev small.totals,
+.sr-ev p:only-of-type small {
   display: block;
+}
+.sr-ev small {
   font-size: 0.875rem;
   color: var(--sr-mut);
 }
@@ -297,7 +303,7 @@
   gap: 8px;
 }
 
-/* Lanes: a name column, then one shared time axis with the EKG behind it */
+/* Lanes: a name column, then one shared time axis, with the EKG chart on top */
 .sr-zoom {
   display: flex;
   flex-wrap: wrap;
@@ -305,6 +311,37 @@
   justify-content: space-between;
   gap: 12px;
   padding: 8px 14px;
+}
+.sr-series,
+.sr-leads {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.sr-series {
+  gap: 6px 20px;
+  padding: 0 14px 8px;
+}
+.sr-leads button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 12px;
+  font-size: 0.875rem;
+  color: var(--sr-mut);
+}
+.sr-leads button::before {
+  content: "";
+  width: 12px;
+  height: 12px;
+  border: 2px solid var(--c);
+}
+.sr-leads button[aria-pressed="true"] {
+  border-color: var(--c);
+  color: hsl(var(--fg));
+}
+.sr-leads button[aria-pressed="true"]::before {
+  background: var(--c);
 }
 .sr-readout {
   height: 24px;
@@ -340,14 +377,78 @@
   font: 0.8125rem var(--font-plex-mono), monospace;
   color: var(--sr-mut);
 }
-.sr-plot canvas {
+.sr-chart {
+  position: relative;
+  height: 0;
+}
+.sr-chart.on {
+  height: 260px;
+  border-bottom: 1px solid var(--sr-line);
+}
+.sr-chart canvas {
   position: absolute;
-  left: 128px;
-  top: 28px;
-  width: calc(100% - 142px);
-  height: calc(100% - 28px);
+  inset: 0;
+  width: 100%;
+  height: 100%;
   background: hsl(var(--bg));
   pointer-events: none;
+}
+.sr-axis {
+  position: absolute;
+  left: -128px;
+  top: 0;
+  width: 128px;
+  height: 100%;
+  font-size: 0.875rem;
+  line-height: 1.2;
+}
+.sr-axis b {
+  position: absolute;
+  left: 14px;
+  top: 14px;
+  width: 72px;
+  font-weight: 600;
+}
+.sr-axis span {
+  position: absolute;
+  left: 14px;
+  top: 36px;
+  color: var(--sr-mut);
+}
+.sr-axis i {
+  position: absolute;
+  right: 8px;
+  transform: translateY(-50%);
+  font: 0.8125rem var(--font-plex-mono), monospace;
+  color: hsl(var(--bp));
+}
+.sr-axis em {
+  position: absolute;
+  left: 14px;
+  right: 8px;
+  transform: translateY(-50%);
+  font-style: normal;
+  font-weight: 600;
+}
+.sr-scale {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  padding: 2px 8px;
+  font: 0.8125rem var(--font-plex-mono), monospace;
+  color: var(--sr-mut);
+  background: hsl(var(--bg));
+  pointer-events: none;
+}
+.sr-far {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  color: var(--sr-mut);
 }
 .sr-lanes {
   position: relative;
@@ -378,9 +479,32 @@
 .sr-lane > div {
   position: absolute;
   inset: 0 0 0 128px;
+  background: hsl(var(--bg));
+}
+.sr-lane.marks > div {
+  background: none;
+}
+.sr-tag {
+  position: absolute;
+  /* Over the vertical lines, so none runs through the words */
+  z-index: 1;
+  top: 14px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.875rem;
+  pointer-events: none;
+  height: 24px;
+  padding: 0 4px;
+  line-height: 24px;
+  background: hsl(var(--bg));
+}
+.sr-lane.marks .sr-tag {
+  background: color-mix(in srgb, var(--c) 9%, hsl(var(--panel)));
 }
 .sr button.sr-dot {
   position: absolute;
+  z-index: 1;
   top: 4px;
   width: 24px;
   height: 44px;
@@ -432,6 +556,16 @@
   width: 2px;
   background: hsl(var(--fg));
   opacity: 0.6;
+}
+.sr-over i.press {
+  width: 0;
+  background: none;
+  border-left: 1px dashed hsl(var(--water));
+  opacity: 1;
+}
+.sr-over i.entry {
+  background: var(--c);
+  opacity: 0.8;
 }
 .sr-over i.cursor {
   width: 1px;
@@ -492,6 +626,7 @@
 }
 .sr-card p {
   margin-top: 4px;
+  white-space: pre-line;
 }
 .sr-card label {
   display: grid;
@@ -502,7 +637,7 @@
 }
 .sr-card > div button {
   min-height: 36px;
-  margin-top: 10px;
+  margin: 10px 8px 0 0;
   font-size: 0.875rem;
 }
 

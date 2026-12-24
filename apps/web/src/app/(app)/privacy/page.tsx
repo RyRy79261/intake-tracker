@@ -147,12 +147,14 @@ export default function PrivacyPolicyPage() {
           printed or saved.
         </p>
         <p>
-          We store the doctor&apos;s name and email (encrypted) and when they
+          We store the doctor&apos;s name and email, what you add for the
+          email (your name, a subject and a note), all encrypted, and when they
           signed in and looked, without IP addresses. This is deleted a year
           after the access ends, when you remove the doctor, or with your
           account. The sign-in email is sent by Resend, which keeps it for 30
           days in the US. It contains the doctor&apos;s address and a link that
-          works once; it does not contain health data or your name.
+          works once. It does not contain health data of its own; your name,
+          subject and note are in it as you wrote them.
         </p>
         <p>
           A doctor can open a heart recording (EKG file) over your logs. It is

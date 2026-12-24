@@ -11,6 +11,7 @@ import { useRouter } from "next/navigation";
 import { Button } from "@intake/ui/button";
 import { Input } from "@intake/ui/input";
 import { Label } from "@intake/ui/label";
+import { Textarea } from "@intake/ui/textarea";
 import { Spinner } from "@intake/ui/spinner";
 import {
   AlertDialog,
@@ -40,7 +41,7 @@ import {
   useSaveDoctor,
 } from "@/hooks/use-care-queries";
 import { openSettings } from "@/hooks/use-window-history";
-import { CODE_MIN, type AccessStatus, type Doctor, type LogEvent, type Period, type Timeline } from "@/lib/care/contract";
+import { CODE_MIN, NAME_MAX, NOTE_MAX, SUBJECT_MAX, standardSubject, type AccessStatus, type Doctor, type LogEvent, type Period, type Timeline } from "@/lib/care/contract";
 import { BLANK, checkForm, formFor, formPeriod, makeCode, type DoctorForm, type FormField } from "@/lib/care/form";
 import { METRIC_KEYS, metricNames, type MetricKey } from "@/lib/care/metrics";
 import { dateText, lastDay, periodText, withEarlier } from "@/lib/care/period";
@@ -91,7 +92,7 @@ function endText(d: Doctor, zone: string): string {
 
 export function CareWindowBody() {
   const router = useRouter();
-  const { ready, authenticated } = useAuth();
+  const { ready, authenticated, user } = useAuth();
   const cloud = useSettingsStore((s) => s.storageMode) === "cloud-sync";
 
   if (!ready) return <Loading />;
@@ -105,7 +106,8 @@ export function CareWindowBody() {
         <Button onClick={() => router.push("/auth")}>Sign in</Button>
       </div>
     );
-  return <Care cloud={cloud} />;
+  // An account without a name has the address in its place.
+  return <Care cloud={cloud} myName={user.name.includes("@") ? "" : user.name} />;
 }
 
 const About = () => (
@@ -131,7 +133,7 @@ const Loading = () => (
   </div>
 );
 
-function Care({ cloud }: { cloud: boolean }) {
+function Care({ cloud, myName }: { cloud: boolean; myName: string }) {
   const [screen, setScreen] = useState<Screen>({ is: "list" });
   const top = useRef<HTMLDivElement>(null);
   const { data, error, refetch, isFetching } = useDoctors(true);
@@ -226,7 +228,7 @@ function Care({ cloud }: { cloud: boolean }) {
               </div>
             </article>
           ))}
-          {cloud ? <Button onClick={() => setScreen({ is: "form", form: BLANK })}>Add a doctor</Button> : <SyncOff />}
+          {cloud ? <Button onClick={() => setScreen({ is: "form", form: { ...BLANK, patientName: myName.slice(0, NAME_MAX) } })}>Add a doctor</Button> : <SyncOff />}
         </div>
       );
   }
@@ -282,7 +284,7 @@ function DoctorFields({ form, doctor, zone, onChange, onPreview, onCancel, onSav
     if (!form.scope.length) return complain("scope", "Pick at least one metric in Filter.");
     onPreview();
   };
-  const field = (name: Exclude<FormField, "scope">, label: string, props: React.ComponentProps<typeof Input> = {}) => (
+  const field = (name: Exclude<FormField, "scope" | "note">, label: string, props: React.ComponentProps<typeof Input> = {}) => (
     <div className="min-w-[9.5rem] flex-1 space-y-1">
       <Label htmlFor={`care-${name}`}>{label}</Label>
       <Input
@@ -320,6 +322,25 @@ function DoctorFields({ form, doctor, zone, onChange, onPreview, onCancel, onSav
       </div>
       {field("ends", "Access ends (optional)", { type: "date" })}
       <p className={noteClass}>The last day it works. Leave it empty and access lasts until you revoke it.</p>
+
+      <h3 className="pt-2 font-semibold">The email they get</h3>
+      {field("patientName", "Your name, as they know you", { autoComplete: "name", maxLength: 120 })}
+      {field("emailSubject", "Subject (empty uses the one shown)", { maxLength: SUBJECT_MAX, placeholder: standardSubject(form.patientName) })}
+      <div className="space-y-1">
+        <Label htmlFor="care-note">Note (optional)</Label>
+        <Textarea
+          id="care-note"
+          rows={4}
+          maxLength={NOTE_MAX}
+          value={form.note}
+          aria-describedby="care-note-help"
+          placeholder="Why you are sharing your records, and what to look at"
+          onChange={(e) => onChange({ ...form, note: e.target.value })}
+        />
+        <p id="care-note-help" className={noteClass}>
+          Your name, the subject and the note go into the email with their sign-in link. Email is less private than the record itself, so keep out what only the record should hold.
+        </p>
+      </div>
 
       <h3 className="pt-2 font-semibold">What they can see</h3>
       <div className="flex flex-wrap gap-3">
