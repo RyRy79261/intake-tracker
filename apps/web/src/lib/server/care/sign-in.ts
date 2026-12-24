@@ -12,7 +12,7 @@ import { careContacts, shareGrants, shareLinks, shareLog, shareSessions } from "
 import { MAX_TRIES, type OpenAnswer, type SessionRefusal, type SignInAnswer } from "@/lib/care/contract";
 import { isMetricKey, type MetricKey } from "@/lib/care/metrics";
 import { accessStatus, EMAIL_LINK_MS, isCurrent, logEvent, SESSION_MS, type Grant } from "@/lib/server/care/access";
-import { contactEmail } from "@/lib/server/care/doctors";
+import { contactEmail, ownWords } from "@/lib/server/care/doctors";
 import { sendSignInEmail } from "@/lib/server/care/email";
 import { codeHmac, hashToken, newToken, sameEmail, sameSecret, sessionId } from "@/lib/server/care/secrets";
 
@@ -70,7 +70,8 @@ export async function requestSignIn(
   return sendLink(grant, contactEmail(contact), origin, now);
 }
 
-async function sendLink({ id: grantId, round }: Grant, to: string, origin: string, now: number): Promise<SignInAnswer> {
+async function sendLink(grant: Grant, to: string, origin: string, now: number): Promise<SignInAnswer> {
+  const { id: grantId, round } = grant;
   const [sent] = await db
     .select({ n: count(), first: min(shareLog.at) })
     .from(shareLog)
@@ -100,7 +101,7 @@ async function sendLink({ id: grantId, round }: Grant, to: string, origin: strin
   const token = newToken();
   const tokenHash = hashToken(token);
   await db.insert(shareLinks).values({ tokenHash, grantId, round, expiresAt: now + EMAIL_LINK_MS, createdAt: now });
-  const ok = await sendSignInEmail(to, `${origin}/shared/open#${token}`, tokenHash);
+  const ok = await sendSignInEmail({ to, url: `${origin}/shared/open#${token}`, ...ownWords(grant) }, tokenHash);
   if (!ok) {
     await db.delete(shareLinks).where(eq(shareLinks.tokenHash, tokenHash));
     await db.update(shareGrants).set({ lastEmailAt: null }).where(eq(shareGrants.id, grantId));

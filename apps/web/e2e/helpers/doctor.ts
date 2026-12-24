@@ -19,6 +19,10 @@ const ENTRIES = [
   op("substanceRecords", at(10, 15), { id: "e2e-care-coffee", type: "caffeine", amountMg: 95, volumeMl: 250, description: "Flat white", source: "standalone" }),
   op("intakeRecords", at(12, 50), { id: "e2e-care-water", type: "water", amount: 330, note: "PRIVATE NOTE" }),
   op("eatingRecords", at(13, 10), { id: "e2e-care-lunch", note: "Lentil soup", grams: 400 }),
+  // Saved with the soup: the log shows them as one entry.
+  op("intakeRecords", at(13, 10), { id: "e2e-care-lunch-salt", type: "salt", amount: 820, note: "PRIVATE NOTE" }),
+  op("intakeRecords", at(13, 10), { id: "e2e-care-lunch-salt-2", type: "salt", amount: 30 }),
+  op("intakeRecords", at(13, 10), { id: "e2e-care-lunch-sugar", type: "sugar", amount: 6 }),
   op("journalEntries", at(14, 29), {
     id: "e2e-care-stairs", timePrecision: "exact", finding: "Heart pounding", kind: "symptom", places: ["chest"], severity: 4,
     words: "Put the second bag down on the landing and felt it straight away. ".repeat(14).trim(),

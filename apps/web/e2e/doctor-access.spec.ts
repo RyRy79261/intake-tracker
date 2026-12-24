@@ -58,6 +58,8 @@ async function giveAccess(page: Page, care: Locator, email: string, metrics: rea
   await care.getByLabel("Doctor or practice").fill(nameOf(email));
   await care.getByLabel("Their email").fill(email);
   await care.getByLabel(/^Code/).fill(CODE);
+  await care.getByLabel("Your name, as they know you").fill("Sam Patient");
+  await care.getByLabel("Note (optional)").fill("Please look at Monday afternoon.");
   await care.getByLabel("Logs from").fill("2026-01-12");
   await care.getByLabel("Logs to").fill("2026-01-13");
   await care.getByRole("button", { name: "Filter" }).click();
@@ -120,12 +122,14 @@ test("a doctor signs in with link, email and code, and reads only what was picke
   await expect(care.getByRole("listitem")).toContainText(["Viewed the record", "Signed in", "Sign-in link emailed", "You gave access"]);
 });
 
-test("the email says nothing about health or people", async ({ page, care, doctor, email }) => {
+test("the email has the subject, the name and the note, and nothing from the record", async ({ page, care, doctor, email }) => {
   const link = await giveAccess(page, care, email, ["Journal"]);
   await askForEmail(doctor, link, email);
   await expect(doctor.getByRole("heading", { name: "Check your email" })).toBeVisible();
   const [mail, ...more] = mailsTo(email);
   expect(more).toEqual([]);
+  expect(mail!.subject).toBe("Patient Sam Patient - intake data for EKG insights");
+  expect(mail!.text).toContain("A note from Sam Patient:\nPlease look at Monday afternoon.");
   expect(`${mail!.subject} ${mail!.text}`).not.toMatch(/journal|heart/i);
   expect(`${mail!.subject} ${mail!.text}`).not.toContain(nameOf(email));
 });
@@ -218,6 +222,8 @@ test("the doctor filters by metric and jumps to a time", async ({ page, care, do
   await signIn(doctor, link, email);
   const entries = doctor.locator(".sr-ev");
   await expect(entries).toHaveCount(8);
+  // A meal is one entry, with a total per metric.
+  await expect(entries.filter({ hasText: "Lentil soup" })).toContainText("Sodium 850 mg, Sugar 6 g");
 
   await doctor.getByRole("button", { name: "Filter" }).click();
   const filter = doctor.getByRole("dialog", { name: "Filter" });
@@ -238,7 +244,7 @@ test("the doctor filters by metric and jumps to a time", async ({ page, care, do
   await doctor.getByLabel("Day").fill("2026-01-12");
   await doctor.getByLabel("Time").fill("14:30");
   await doctor.getByRole("button", { name: "Jump to time" }).click();
-  await expect(doctor.getByRole("status").filter({ hasText: "2 records within 30 min of 14:30" })).toBeVisible();
+  await expect(doctor.getByRole("status").filter({ hasText: "2 entries within 30 min of 14:30" })).toBeVisible();
   await expect(doctor.locator(".sr-ev.hit")).toContainText(["1 min before", "18 min after"]);
 });
 

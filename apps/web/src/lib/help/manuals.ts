@@ -538,7 +538,7 @@ export const MANUALS: Manual[] = [
         body: "You need to be signed in with cloud sync on: the doctor reads the copy on the server.",
         steps: [
           "Open Care and tap Add a doctor.",
-          "Enter the doctor or practice, their email, and a code. Make one gives you eight digits. The end date is optional.",
+          "Enter the doctor or practice, their email, and a code. Make one gives you eight digits. The end date is optional, and so are your name, a subject line and a note, which go into the email with their sign-in link.",
           "Set the period under Logs from and Logs to. Leave Logs to empty to keep new entries coming.",
           "Tap Filter, pick the metrics they can see, then Apply filter. The number on each is how many records it has.",
           "Tap Preview as doctor to see exactly what they get.",

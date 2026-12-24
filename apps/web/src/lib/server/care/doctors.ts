@@ -15,7 +15,7 @@ import {
 import { isMetricKey } from "@/lib/care/metrics";
 import { atomically } from "@/lib/server/atomic";
 import { decryptField, encryptField, FieldDecryptError } from "@/lib/server/field-vault";
-import { accessStatus, logEvent } from "@/lib/server/care/access";
+import { accessStatus, logEvent, type Grant } from "@/lib/server/care/access";
 import { codeHmac, hashToken, newToken, sameEmail } from "@/lib/server/care/secrets";
 
 export const MAX_DOCTORS = 50;
@@ -35,6 +35,9 @@ const notFound = () => new CareError("This doctor is no longer in your list.", 4
 const contactAad = (userId: string, rowId: string, field: "name" | "email") =>
   ({ userId, tableName: "careContacts", rowId, field }) as const;
 const linkAad = (userId: string, rowId: string) => ({ userId, tableName: "shareGrants", rowId, field: "linkEnc" }) as const;
+/** What the owner adds to the email. */
+const OWN_WORDS = ["patientName", "emailSubject", "note"] as const;
+type OwnWords = Record<(typeof OWN_WORDS)[number], string>;
 
 type Contact = typeof careContacts.$inferSelect;
 export const contactName = (c: Contact): string => decryptField(c.name, contactAad(c.userId, c.id, "name"));
@@ -72,6 +75,22 @@ const readable = (read: () => string, otherwise: string): string => {
   }
 };
 
+/** The owner's name, subject and note for the email. An unreadable one is left out: it must not stop a sign-in. */
+export function ownWords(g: Pick<Grant, "id" | "userId" | keyof OwnWords>): OwnWords {
+  const read = (field: keyof OwnWords) =>
+    readable(() => decryptField(g[field], { userId: g.userId, tableName: "shareGrants", rowId: g.id, field }), "");
+  return { patientName: read("patientName"), emailSubject: read("emailSubject"), note: read("note") };
+}
+
+/** Only what was sent: an edit without them keeps the old ones. */
+const ownWordColumns = (userId: string, rowId: string, input: Pick<EditDoctor, keyof OwnWords>): Partial<OwnWords> =>
+  Object.fromEntries(
+    OWN_WORDS.flatMap((field) => {
+      const value = input[field];
+      return value === undefined ? [] : [[field, encryptField(value, { userId, tableName: "shareGrants", rowId, field })]];
+    }),
+  );
+
 export async function listDoctors(userId: string, now = Date.now()): Promise<Doctor[]> {
   const signIns = db
     .select({ grantId: shareLog.grantId, at: max(shareLog.at).as("at") })
@@ -91,6 +110,7 @@ export async function listDoctors(userId: string, now = Date.now()): Promise<Doc
     // One unreadable row must not hide the others, or their Revoke buttons.
     name: readable(() => contactName(contact), "Unreadable name"),
     email: readable(() => contactEmail(contact), ""),
+    ...ownWords(g),
     scope: g.scope.filter(isMetricKey),
     dataFrom: g.dataFrom,
     dataTo: g.dataTo,
@@ -121,6 +141,7 @@ export async function addDoctor(userId: string, input: NewDoctor, now = Date.now
       contactId,
       ...freshLink(userId, id),
       codeHmac: codeHmac(input.code, id),
+      ...ownWordColumns(userId, id, input),
       scope: input.scope,
       dataFrom: input.dataFrom,
       dataTo: input.dataTo,
@@ -161,6 +182,7 @@ export async function editDoctor(userId: string, id: string, input: EditDoctor, 
         dataTo: input.dataTo,
         expiresAt: input.expiresAt,
         updatedAt: now,
+        ...ownWordColumns(userId, id, input),
         ...(input.code !== undefined && { codeHmac: codeHmac(input.code, id), failedTries: 0, lockedAt: null }),
         ...((newCode || newEmail) && { round: sql`${shareGrants.round} + 1`, lastEmailAt: null }),
         ...(wasRevoked && { revokedAt: null, ...freshLink(userId, id) }),

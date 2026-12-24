@@ -38,7 +38,7 @@ async function opened(file = recording()): Promise<[Ekg, () => OpenEkg]> {
     return state;
   }];
 }
-const row = (at: number): TimelineRow => ({ id: String(at), metric: "journal", at, zone: BERLIN, exact: "exact", title: "x", detail: "" });
+const row = (at: number): TimelineRow => ({ id: String(at), metric: "journal", at, zone: BERLIN, exact: "exact", title: "x", detail: "", amount: null });
 
 afterEach(() => vi.restoreAllMocks());
 

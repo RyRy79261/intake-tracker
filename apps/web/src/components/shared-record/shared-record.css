@@ -211,8 +211,14 @@
 .sr-ev b {
   font-weight: 600;
 }
-.sr-ev small {
+.sr-ev p {
+  margin: 0;
+}
+.sr-ev small.totals,
+.sr-ev p:only-of-type small {
   display: block;
+}
+.sr-ev small {
   font-size: 0.875rem;
   color: var(--sr-mut);
 }
@@ -492,6 +498,7 @@
 }
 .sr-card p {
   margin-top: 4px;
+  white-space: pre-line;
 }
 .sr-card label {
   display: grid;

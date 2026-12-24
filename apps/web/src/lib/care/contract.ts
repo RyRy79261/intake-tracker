@@ -7,6 +7,12 @@ import { METRIC_KEYS, inOrder, type MetricCounts, type MetricKey } from "@/lib/c
 
 export const MAX_TRIES = 10;
 export const CODE_MIN = 6;
+export const NOTE_MAX = 600;
+export const SUBJECT_MAX = 120;
+
+/** The subject of the sign-in email, unless the owner wrote their own. */
+export const standardSubject = (patientName: string): string =>
+  patientName.trim() ? `Patient ${patientName.trim()} - intake data for EKG insights` : "Intake data for EKG insights";
 /** How long a doctor can read after opening the emailed link. */
 export const SESSION_HOURS = 3;
 
@@ -34,6 +40,12 @@ const periodFields = {
 };
 const endsAfterStart = (p: { dataFrom: number; dataTo: number | null }) => p.dataTo === null || p.dataTo > p.dataFrom;
 
+const oneLine = (max: number) =>
+  z
+    .string()
+    .transform((s) => s.replace(/\s+/g, " ").trim())
+    .pipe(z.string().max(max));
+
 const doctorFields = {
   name: z.string().trim().min(1).max(120),
   email: EmailSchema,
@@ -41,6 +53,14 @@ const doctorFields = {
   ...periodFields,
   /** Null = until revoked. */
   expiresAt: instant.nullable(),
+  /** These three are for the sign-in email. Left out of an edit, the old ones stay. */
+  patientName: oneLine(120).optional(),
+  emailSubject: oneLine(SUBJECT_MAX).optional(),
+  note: z
+    .string()
+    .transform((s) => s.replace(/\r\n?/g, "\n").trim())
+    .pipe(z.string().max(NOTE_MAX))
+    .optional(),
 };
 
 export const NewDoctorSchema = z.object({ ...doctorFields, code: CodeSchema }).refine(endsAfterStart);
@@ -62,6 +82,11 @@ export interface Doctor extends Period {
   id: string;
   name: string;
   email: string;
+  /** The owner's name in the email. */
+  patientName: string;
+  /** Empty: `standardSubject`. */
+  emailSubject: string;
+  note: string;
   scope: MetricKey[];
   expiresAt: number | null;
   status: AccessStatus;
@@ -106,6 +131,8 @@ export interface TimelineRow {
   exact: "exact" | "about" | "day";
   title: string;
   detail: string;
+  /** What to add up when a meal is shown as one entry, in the metric's own unit. Null when there is nothing to add. */
+  amount: number | null;
 }
 
 export interface Timeline {

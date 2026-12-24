@@ -32,7 +32,7 @@ The research behind clinical timelines is [LifeLines](https://www.cs.umd.edu/pro
 
 | View | Use |
 |---|---|
-| **Log** (default) | Every entry in time order, like a diary. "Jump to a time" scrolls it. Works on a phone, prints well |
+| **Log** (default) | Every entry in time order, like a diary. A meal is one entry: the foods and drinks, then one total per metric. "Jump to a time" scrolls it. Works on a phone, prints well |
 | **Lanes** (computer or tablet) | One row per metric along a time axis, with the EKG behind all of them. Pointing at a mark shows a card; clicking keeps it open. A card is at most 30% of the screen high and scrolls. Zoom from everything down to 10 seconds |
 
 A third layout, one moment with 30 minutes either side, was tried and dropped. Doctor pages and the email are dark only; printing uses black on white.
@@ -122,7 +122,7 @@ Same approach as Camp 404: a plain `fetch` to Resend, no SDK; `RESEND_API_KEY` a
 
 The layout keeps Camp 404's structure (table, inline styles, dark header, one button, quiet footer) in Intake Tracker's own look: dark, square corners, IBM Plex with fallbacks. See the mock-up.
 
-[Resend keeps message contents in the US for 30 days](https://resend.com/security/gdpr), even with an EU sending region. So the email carries **no health data and not your name**: only that the record they just asked for is ready. Leave open and click tracking off, because click tracking rewrites links.
+[Resend keeps message contents in the US for 30 days](https://resend.com/security/gdpr), even with an EU sending region. So the email carries **no health data of its own**: only that the record they just asked for is ready, how the link works and what Intake Tracker is. Your name, your own subject line and an optional note to the doctor are sent as you wrote them, and the form says so. It also tells the doctor they can open a Holter or EKG file behind the entries. Leave open and click tracking off, because click tracking rewrites links.
 
 ## 5. Data
 

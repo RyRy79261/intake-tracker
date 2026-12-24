@@ -239,6 +239,13 @@
       "when": 1798111159904,
       "tag": "0033_marvelous_human_torch",
       "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1798129119283,
+      "tag": "0034_gigantic_colossus",
+      "breakpoints": true
     }
   ]
 }

@@ -2,12 +2,13 @@
  * The one email doctor access sends. A plain fetch to Resend, as in Camp 404:
  * no SDK, one recipient, an idempotency key and a time limit.
  *
- * Resend keeps a copy of every message, so it says nothing about anyone's
- * health and does not name the person sharing.
+ * Resend keeps a copy of every message, so the app itself says nothing about
+ * anyone's health. The owner may give their name, a subject and a note in
+ * their own words; the form tells them all three go out by email.
  */
 import "server-only";
 import { appendFile } from "node:fs/promises";
-import { SESSION_HOURS } from "@/lib/care/contract";
+import { SESSION_HOURS, standardSubject } from "@/lib/care/contract";
 import { renderEmail } from "@/lib/server/care/email-layout";
 
 const RESEND_URL = "https://api.resend.com/emails";
@@ -22,25 +23,61 @@ const captureFile = (): string | null => (process.env.VERCEL ? null : (process.e
 export const isEmailReady = (): boolean =>
   captureFile() !== null || Boolean(process.env.RESEND_API_KEY && process.env.RESEND_FROM_EMAIL);
 
-const READ = `You can then read it for ${SESSION_HOURS} hours`;
-const INTRO = `Open it with the button below. ${READ}.`;
-const LIMITS =
-  "The link works once and stops working in 10 minutes. If it has run out, ask for a new one with the same email and code.";
-const NOT_YOU = "If you did not ask for this, ignore this email.";
-const FOOTER = "You get this email because someone entered this address and a valid code on a shared record.";
+const INTRO = "It opens in your browser. You need no account, and nothing is stored on your computer.";
+const FACTS = [
+  ["The link", "Works once, within 10 minutes. If it has run out, ask for a new one with the same email and code."],
+  ["Reading time", `${SESSION_HOURS} hours from when you open it.`],
+  ["Not you?", "If you did not ask for this, ignore this email."],
+] as const;
+const EKG = {
+  title: "Do you have a Holter or EKG recording?",
+  text:
+    "Open the record on a computer and choose Open EKG file. The recording is drawn behind the entries on the same time line, " +
+    "so you can see what was logged at any moment of the trace. The file is read in your browser and is never uploaded.",
+};
+const about = (who: string) => ({
+  title: "What is Intake Tracker?",
+  text:
+    `The personal app ${who} uses to track their food, liquids, medication, measurements and medical notes. ` +
+    "What you see are their own entries, not clinical findings, and only the part they chose to share with you.",
+});
+const FOOTER = "You get this email because someone entered this address and a valid code on a shared record. Replies are not read.";
 
-export function buildSignInEmail(url: string): { subject: string; text: string; html: string } {
-  const title = "The record you asked for is ready";
+export interface SignInEmail {
+  to: string;
+  url: string;
+  /** The owner's name and their own words, or "". */
+  patientName: string;
+  emailSubject: string;
+  note: string;
+}
+
+export function buildSignInEmail({ url, patientName, emailSubject, note }: Omit<SignInEmail, "to">): { subject: string; text: string; html: string } {
+  const who = patientName || "the person sharing this record";
+  const title = patientName ? `The health record of ${patientName} is ready` : "The record you asked for is ready";
+  const noteLabel = `A note from ${who}`;
+  const facts = [...(patientName ? [["Patient", patientName] as const] : []), ...FACTS];
+  const sections = [EKG, about(who)];
   return {
-    subject: "Your link to the shared record",
-    text: [title + ".", `Open it here. ${READ}:\n${url}`, LIMITS, NOT_YOU, `Intake Tracker\n${FOOTER}`].join(
-      "\n\n",
-    ),
+    subject: emailSubject || standardSubject(patientName),
+    text: [
+      `${title}.`,
+      INTRO,
+      ...(note ? [`${noteLabel}:\n${note}`] : []),
+      `Open the record:\n${url}`,
+      facts.map(([name, value]) => `${name}: ${value}`).join("\n"),
+      ...sections.map((s) => `${s.title}\n${s.text}`),
+      `Intake Tracker\n${FOOTER}`,
+    ].join("\n\n"),
     html: renderEmail({
+      preview: "Your link works once, within 10 minutes.",
       title,
-      paragraphs: [INTRO],
+      intro: INTRO,
+      note: note ? { label: noteLabel, text: note } : undefined,
       button: { text: "Open the record", url },
-      afterButton: [LIMITS, NOT_YOU],
+      facts,
+      otherwise: "If the button does not work, open this address:",
+      sections,
       footer: FOOTER,
     }),
   };
@@ -51,8 +88,9 @@ const isRetryable = (status: number, body: string): boolean =>
   status === 429 || status >= 500 || (status === 409 && body.includes("concurrent_idempotent_requests"));
 
 /** Send the link. Returns whether it was accepted; never throws, and never logs the link or the address. */
-export async function sendSignInEmail(to: string, url: string, idempotencyKey: string): Promise<boolean> {
-  const email = buildSignInEmail(url);
+export async function sendSignInEmail({ to, ...words }: SignInEmail, idempotencyKey: string): Promise<boolean> {
+  const email = buildSignInEmail(words);
+  const { url } = words;
   const file = captureFile();
   if (file) {
     await appendFile(file, `${JSON.stringify({ to, subject: email.subject, url, text: email.text, html: email.html })}\n`, "utf8");

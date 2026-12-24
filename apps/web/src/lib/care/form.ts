@@ -20,16 +20,22 @@ export interface DoctorForm {
   from: string;
   to: string;
   scope: readonly MetricKey[];
+  patientName: string;
+  emailSubject: string;
+  note: string;
 }
 export type FormField = keyof DoctorForm;
 
-export const BLANK: DoctorForm = { name: "", email: "", code: "", ends: "", from: "", to: "", scope: [] };
+export const BLANK: DoctorForm = { name: "", email: "", code: "", ends: "", from: "", to: "", scope: [], patientName: "", emailSubject: "", note: "" };
 
 export function formFor(doctor: Doctor, zone: string, now = Date.now()): DoctorForm {
-  const { name, email, scope, dataFrom, dataTo, expiresAt } = doctor;
+  const { name, email, patientName, emailSubject, note, scope, dataFrom, dataTo, expiresAt } = doctor;
   return {
     name,
     email,
+    patientName,
+    emailSubject,
+    note,
     scope,
     code: "",
     // An end date that has passed is what ended the access: it has to be set again.
@@ -72,7 +78,7 @@ export function checkForm(form: DoctorForm, zone: string, was?: Doctor, now = Da
   if (form.from && form.to && form.to < form.from) return wrong("to", '"Logs to" is before "Logs from".');
   if (!form.scope.length) return wrong("scope", "Pick at least one metric in Filter.");
   const code = form.code.trim();
-  return { ok: true, request: { name, email, scope: [...form.scope], ...formPeriod(form, zone, was), expiresAt, ...(code && { code }) } };
+  return { ok: true, request: { name, email, scope: [...form.scope], ...formPeriod(form, zone, was), expiresAt, patientName: form.patientName.trim(), emailSubject: form.emailSubject.trim(), note: form.note.trim(), ...(code && { code }) } };
 }
 
 /** Eight random digits, in two groups: easy to say on the phone. */
