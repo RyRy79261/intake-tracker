@@ -3,6 +3,7 @@
 Source: BUT QDB v1.0.0, record 100001 (https://physionet.org/content/butqdb/1.0.0/), CC BY 4.0.
 PhysioNet ships it as WFDB, so the header here is rebuilt after a genuine Faros 180 file. The date
 is made up to match the mock-up's sample log. The beat-interval (HRV) channel is left empty.
+The button presses (PRESSED, seconds) are made up as well.
 
   python3 make-sample.py 100001_ECG.dat 100001_ACC.dat out.edf START_SECOND SECONDS [REPEAT]
 """
@@ -10,6 +11,7 @@ import sys
 import numpy as np
 
 ecg, acc, out, a, n = sys.argv[1], sys.argv[2], sys.argv[3], int(sys.argv[4]), int(sys.argv[5])
+PRESSED = [31 * 60 + 20, 36 * 60 + 40, 36 * 60 + 41]
 rep = int(sys.argv[6]) if len(sys.argv) > 6 else 1
 e = np.memmap(ecg, '<i2', 'r')[a * 1000:(a + n) * 1000].reshape(n, 1000)
 x = np.memmap(acc, '<i2', 'r').reshape(-1, 3)[a * 100:(a + n) * 100].reshape(n, 100, 3)
@@ -31,5 +33,6 @@ with open(out, 'wb') as o:
             j = min(n, i + 600)
             ch = [np.clip(np.rint((e[i:j] + 12200) / 1.996), -32768, 32767)]
             ch += [np.clip(np.rint((x[i:j, :, c] - zero[c]) / gain[c]), -24000, 24000) for c in range(3)]
-            ch += [np.zeros((j - i, 1)), np.full((j - i, 5), -32768)]
+            press = np.isin(np.arange(i, j), PRESSED).astype(float)[:, None]
+            ch += [press, np.full((j - i, 5), -32768)]
             o.write(np.hstack(ch).astype('<i2').tobytes())

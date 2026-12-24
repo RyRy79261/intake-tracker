@@ -51,7 +51,7 @@ The heart rate is an estimate for finding your way around, not a medical measure
 
 ## Adding a format
 
-1. Add `src/formats/<name>.ts` with a `Reader`: `recognise` looks at the bytes, never only at the name; `open` returns the raw channels.
+1. Add `src/formats/<name>.ts` with a `Reader`: `claims` looks at the bytes, never only at the name; `open` returns the raw channels.
 2. Put it in `READERS` in `src/open.ts`. The order matters: the surest signature first, text last.
 3. Add a real sample to `fixtures/` with its source and licence, and its values as read by another program (`fixtures/make.py`).
 4. Add it to the damage tests in `test/open.test.ts`.
