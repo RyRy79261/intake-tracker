@@ -33,7 +33,7 @@ The research behind clinical timelines is [LifeLines](https://www.cs.umd.edu/pro
 | View | Use |
 |---|---|
 | **Log** (default) | Every entry in time order, like a diary. "Jump to a time" scrolls it. Works on a phone, prints well |
-| **Lanes** | One row per kind of data, plotted along the time axis. An ECG or heart-rate trace can later sit on the same axis |
+| **Lanes** (computer or tablet) | One row per metric along a time axis, with the EKG behind all of them. Pointing at a mark shows a card; clicking keeps it open. A card is at most 30% of the screen high and scrolls. Zoom from everything down to 10 seconds |
 
 A third layout, one moment with 30 minutes either side, was tried and dropped. Doctor pages and the email are dark only; printing uses black on white.
 
@@ -89,7 +89,7 @@ Adding a doctor takes a name or practice, an email, a code and an optional end d
 
 The doctor gets the same Filter button and modal, limited to the metrics you picked. Theirs only changes their own view. Counts come from the synced copy, so they match what the doctor will see.
 
-The server builds each row from a fixed list of allowed fields. Free-text notes, except the food's own description,, AI input text, device ids and AI reports are never sent. Notes can hold things you forgot you wrote.
+The server builds each row from a fixed list of allowed fields. Free-text notes, except the food's own description, AI input text, device ids and AI reports are never sent. Notes can hold things you forgot you wrote.
 
 Before saving, **Preview as doctor** shows exactly what they will see, marked as a preview, with a way back to the form.
 
@@ -165,9 +165,29 @@ Lab reference ranges are stored per result, because they differ by lab.
 
 No file storage. A known file is read in the browser, the numbers are shown for checking, and only those numbers are saved.
 
-For a sense of scale: one ECG lead at 200 samples a second, 2 bytes each, is about 35 MB a day, so three leads are over 100 MB. Heart rate per minute (average, lowest, highest) is 4,320 numbers a day. That is all this timeline needs.
+### EKG files, tried out
 
-Formats to start with: EDF+ (open and well documented) and CSV. [ISHNE](https://www.amps-llc.com/uploads/2017-12-7/The_ISHNE_Format.pdf) is next. Many recorders use closed vendor formats, so ask the practice what they can export before anything is written. Getting heart rate from a raw ECG means detecting beats, which needs its own testing and a clear "not a diagnosis" label.
+The mock-up opens an EDF file from a Bittium Faros in the browser (`ekg.js`, no library). The page streams it once from disk to build an outline and a heart rate, then reads only the seconds on screen. Nothing is uploaded, so the app never holds the recording. The doctor opens the file again on each visit.
+
+| File | Size | Time to open |
+|---|---|---|
+| 1 hour, 1,000 samples a second | 9 MB | under 1 s |
+| 19 hours, 250 a second, untouched Faros 180 export | 45 MB | 1.3 s |
+| 72 hours, 1,000 a second (24 real hours, three times over) | 677 MB | 8 to 9 s |
+
+Measured in headless Chromium on a cloud machine. The page stayed responsive throughout. Expect a 3-day, one-channel Faros file to be 105 MB at 125 samples a second or 170 MB at 250.
+
+The heart rate is worked out from the EKG in 10-second blocks:
+
+- Against the beat intervals the Faros itself stored in a [real file](https://doi.org/10.6084/m9.figshare.12646217.v6): 131 of 131 blocks within 5 bpm.
+- Against NeuroKit2 on 12 hours of [BUT QDB](https://physionet.org/content/butqdb/1.0.0/) record 100001: 99.6% within 5 bpm, one block 23 off.
+- Weak spot: in the parts experts marked as unreadable, it still gave a number for 14 of 24 blocks. It needs a stricter "not clear" test.
+
+That is three recordings, two of them people and neither known to have a rhythm problem. It is not tested on irregular rhythms and is not a medical measurement, so the page says it is an estimate.
+
+Also handled: the patient button on the Faros (shown as a dashed line), a file that was cut off, a file that is not an EDF, and a recorder clock that is wrong (the start time can be corrected). Not handled: EDF with gaps (EDF+D), choosing between several leads (the first is used), and closed vendor formats. **Ask the practice whether they can give you the raw EDF**; many only hand out a PDF report. [ISHNE](https://www.amps-llc.com/uploads/2017-12-7/The_ISHNE_Format.pdf) would be next.
+
+`make-sample.py` builds the sample hour. The recordings themselves are not in this repository.
 
 Letters stay in Google Drive. The app holds the title, date, sender, summary and a link that only you can open.
 
@@ -186,9 +206,9 @@ Letters stay in Google Drive. The app holds the title, date, sender, summary and
 | | What | Needs from you |
 |---|---|---|
 | **1. Timed access and timeline** | Care window, doctors, access, sign-in, email, timeline, access log, privacy page | Resend key and sender address; cloud sync on |
-| **2. ECG on the lanes** | Heart rate from a recording drawn above the lanes, on the same time axis. You add the file, or the doctor uploads it | Which export the practice has |
+| **2. EKG on the lanes** | The recording behind the lanes, opened from the doctor's own disk and never uploaded (working in the mock-up) | Whether the practice can export EDF |
 | **3. Results** | Blood tests typed or pasted in, charts per analyte, letters and referrals as Drive links | A few real reports to model on |
-| **4. More** | Raw ECG trace, genetic results | |
+| **4. More** | Genetic results | |
 
 Phase 1 also changes `turbo.json` (new variables), `SECURITY.md`, the privacy page (Resend, doctor access), account deletion, and adds end-to-end tests for: wrong code, lock, used link, expired session, revoke while a doctor is reading, and a scope that hides a field.
 
