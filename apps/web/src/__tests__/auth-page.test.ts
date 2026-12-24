@@ -57,17 +57,17 @@ describe("auth-client singleton", () => {
 
 describe("auth forms modules", () => {
   it("exports SignInForm as a function component", async () => {
-    const mod = await import("@/app/auth/sign-in-form");
+    const mod = await import("@/app/(app)/auth/sign-in-form");
     expect(typeof mod.SignInForm).toBe("function");
   });
 
   it("exports SignUpForm as a function component", async () => {
-    const mod = await import("@/app/auth/sign-up-form");
+    const mod = await import("@/app/(app)/auth/sign-up-form");
     expect(typeof mod.SignUpForm).toBe("function");
   });
 
   it("default-exports AuthPage as a function component", async () => {
-    const mod = await import("@/app/auth/page");
+    const mod = await import("@/app/(app)/auth/page");
     expect(typeof mod.default).toBe("function");
   });
 });

@@ -148,7 +148,7 @@ auto-forward. **This is the bridge that lets Phase B work — without it the
 MCP authorize redirect chain dies after Google.**
 
 ```tsx
-// src/app/auth/sign-in-form.tsx
+// src/app/(app)/auth/sign-in-form.tsx
 "use client";
 
 import { useRouter, useSearchParams } from "next/navigation";
@@ -187,7 +187,7 @@ Wrap `SignInForm` in `<Suspense>` on the page — `useSearchParams` forces
 a CSR bailout at build time otherwise:
 
 ```tsx
-// src/app/auth/page.tsx
+// src/app/(app)/auth/page.tsx
 import { Suspense } from "react";
 import { SignInForm } from "./sign-in-form";
 
@@ -672,7 +672,7 @@ If step 3 stalls on the Approve click, **read gotcha #4 first**.
 - `src/middleware.ts` — neon auth middleware install + matcher
 - `src/lib/neon-auth.ts` — server-side auth instance
 - `src/lib/auth-client.ts` — client-side auth instance + `useSession`
-- `src/app/auth/sign-in-form.tsx` — `callbackURL` honouring + auto-forward
+- `src/app/(app)/auth/sign-in-form.tsx` — `callbackURL` honouring + auto-forward
 - `src/lib/mcp/origin.ts` — `getPublicOrigin` priority chain
 - `src/lib/mcp/oauth.ts` — DCR, code consume, refresh rotation
 - `src/lib/mcp/tokens.ts` — opaque token + PKCE verify

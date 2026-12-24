@@ -16,6 +16,7 @@ import {
   ShieldCheck,
   Sparkles,
   SlidersHorizontal,
+  Stethoscope,
   Bath,
   type LucideIcon,
 } from "lucide-react";
@@ -157,15 +158,15 @@ export const MANUALS: Manual[] = [
       {
         heading: "Getting around",
         bullets: [
-          "The bar along the top opens the apps: Medications, Journal, Metrics, History and your Profile, plus Settings. Each app opens in its own window.",
+          "The bar along the top opens the apps: Medications, Journal, Metrics, History, Care and your Profile, plus Settings. Each app opens in its own window.",
           "On a phone a window fills the screen and only one is open at a time: opening another closes it, and Home (or Back) closes it too. On a tablet windows sit side by side, and Esc closes the one in front.",
-          "On a phone, swipe left to move along the top bar: Home, Medications, Journal, Metrics, History, then Profile (when signed in). Swipe right to go back the other way.",
+          "On a phone, swipe left to move along the top bar: Home, Medications, Journal, Metrics, History, Care, then Profile (when signed in). Swipe right to go back the other way.",
           "On a phone the bottom bar has Home and Hold to talk (when signed in). Above it on Home, the quick links (Liquids, Food, BP, Weight, Urine, Bowel) jump to each card; the card in view is marked. Tapping Home on Home goes back to the top.",
           "On a tablet the bottom bar also has Windows, to switch between or close the open windows.",
           "On a computer (a screen 1024 pixels wide or more, with a mouse or trackpad) everything is a window on a desk. Today, Liquids, Food, Blood Pressure, Weight, Urination and Defecation each have their own window, all open the first time, side by side. Drag a window by its title bar to move it. Drag any edge or corner to resize it. Click a window to bring it to the front.",
           "Double-click a title bar to fill the screen, and again to go back. Drag a window to the left or right edge to fill that half, or to the top edge to fill the screen. Dragging it away gives it its old size back. Windows stay where you put them until you close the tab.",
           "Minimising one of those seven windows (or closing it with ×) turns it into a square icon at the bottom left of the desk; click the icon to put the window back where it was. They are never lost, and where you leave them is remembered on this computer.",
-          "On a computer the top bar lists every open app window (Medications, Journal, Metrics, Profile). Click a window's button to bring it to the front, and click it again to minimise it. Home (the house) minimises the app windows, and Tidy puts the seven windows back in their starting places.",
+          "On a computer the top bar lists every open app window (Medications, Journal, Metrics, Care, Profile). Click a window's button to bring it to the front, and click it again to minimise it. Home (the house) minimises the app windows, and Tidy puts the seven windows back in their starting places.",
           "Along the bottom of the desk: the warning triangle on the left opens Report a bug, and Hold to talk (when signed in) is the microphone button on the right. Windows cannot go under this strip.",
           "With the keyboard: Tab to a window's title, then the arrow keys move it and Shift with the arrow keys resizes it. Ctrl+` (or Alt+`) goes to the next window, with Shift to go back. Esc closes the window in front.",
           "Shaking your device opens the bug reporter — and from there you can reach this manual.",
@@ -525,6 +526,54 @@ export const MANUALS: Manual[] = [
     ],
   },
   {
+    slug: "doctor-access",
+    title: "Showing your logs to a doctor",
+    domain: "health",
+    icon: Stethoscope,
+    summary: "Give a doctor timed access to the metrics and dates you pick. They need no account.",
+    whereToFind: "Top bar → Care",
+    sections: [
+      {
+        heading: "Giving access",
+        body: "You need to be signed in with cloud sync on: the doctor reads the copy on the server.",
+        steps: [
+          "Open Care and tap Add a doctor.",
+          "Enter the doctor or practice, their email, and a code. Make one gives you eight digits. The end date is optional.",
+          "Set the period under Logs from and Logs to. Leave Logs to empty to keep new entries coming.",
+          "Tap Filter, pick the metrics they can see, then Apply filter. The number on each is how many records it has.",
+          "Tap Preview as doctor to see exactly what they get.",
+          "Tap Give access. Send the link by message or let them scan the QR code. Say the code in person or by phone.",
+        ],
+        callout: {
+          tone: "privacy",
+          text: "Entries are shown as you logged them: food and drink names, medicines, and the text of the journal if you picked it. Notes are never shown.",
+        },
+      },
+      {
+        heading: "What the doctor does",
+        body: "They open the link and enter their email and the code. An email brings a second link, which works once within 10 minutes. After that they can read for an hour, then sign in the same way again.\n\nThe log is in time order, and they can jump to a time, filter by metric and print. On a wider screen, Lanes puts the entries on a time axis. There they can open an EKG file from their own computer behind your entries. The file is not uploaded.",
+      },
+      {
+        heading: "If you wear a heart monitor",
+        bullets: [
+          "Log what you do and feel as it happens, with the right time. Your journal is what explains a fast heartbeat at 14:32.",
+          "If the recorder has a button, press it when you notice something and write a journal entry for the same moment. The doctor can match the two if the recorder's clock is off.",
+          "Ask the practice for the recording itself (EDF, ISHNE, MIT or DICOM), not only the PDF report.",
+        ],
+      },
+      {
+        heading: "Staying in control",
+        bullets: [
+          "Who looked lists every sign-in, visit and wrong code.",
+          "Edit changes the metrics, the dates or the end. It takes effect at once.",
+          "Revoke access ends it at once, also for a page that is open. It cannot undo what was already read or printed.",
+          "After ten wrong tries the access locks. Set a new code to open it again.",
+          "The code is not kept in a readable form. If you lose it, set a new one.",
+        ],
+      },
+    ],
+  },
+  {
     slug: "voice-operator",
     title: "The voice operator",
     domain: "voice",
@@ -615,7 +664,7 @@ export const MANUALS: Manual[] = [
       },
       {
         heading: "Cloud sync is optional",
-        body: "If you sign in and turn on sync, your data is mirrored to a private cloud database so it survives a lost device and reaches your other devices. It remains yours alone — this is a single-user app — and sync is off until you choose to enable it.",
+        body: "If you sign in and turn on sync, your data is mirrored to a private cloud database so it survives a lost device and reaches your other devices. It remains yours alone — this is a single-user app — and sync is off until you choose to enable it. Nobody else can read it unless you give a doctor access in Care.",
       },
       {
         heading: "What is sent to AI services",

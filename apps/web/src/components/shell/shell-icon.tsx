@@ -112,6 +112,14 @@ const PATHS: Record<ShellIconName, ReactElement> = {
       <path d="M8.5 3.5v17M11.5 8h4.5M11.5 11.5h4.5M11.5 15h3" />
     </>
   ),
+  // A stethoscope: who else can see the logs.
+  care: (
+    <>
+      <path d="M6.5 3.5h-2v5a4.5 4.5 0 0 0 9 0v-5h-2" />
+      <path d="M9 13v3a4.5 4.5 0 0 0 9 0v-1.5" />
+      <circle cx="18" cy="12" r="2.5" />
+    </>
+  ),
 };
 
 interface ShellIconProps {

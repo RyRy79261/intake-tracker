@@ -1,5 +1,5 @@
 // Production origin: the App Link host that assetlinks.json delegates to the app.
-const APP_ORIGIN = "https://intake-tracker.ryanjnoble.dev";
+export const APP_ORIGIN = "https://intake-tracker.ryanjnoble.dev";
 const APP_HOST = "intake-tracker.ryanjnoble.dev";
 const RETURN_PATH = "/auth/native-done";
 const ANDROID_PACKAGE = "dev.ryanjnoble.intaketracker";

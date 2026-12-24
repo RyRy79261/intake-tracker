@@ -19,9 +19,12 @@ const SRC = resolve(__dirname, "..");
 //   - the native-auth bridge page runs on the real web origin (in the Custom
 //     Tab after the OAuth return, reading the session cookie), never in the
 //     WebView.
+//   - shared-api.ts serves the doctor's pages, which run on the web origin
+//     only and must not load the app's database.
 const ALLOWED = new Set([
   "lib/api-fetch.ts",
-  "app/native-auth/bridge/page.tsx",
+  "app/(app)/native-auth/bridge/page.tsx",
+  "lib/care/shared-api.ts",
 ]);
 
 const BARE_API_FETCH = /\bfetch\(\s*[`'"]\/api\//;

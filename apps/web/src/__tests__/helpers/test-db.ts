@@ -5,6 +5,9 @@
  * (which Neon provides in production), applies Drizzle migrations, and
  * seeds a test user that satisfies FK constraints.
  *
+ * Without Docker, set TEST_PG_URL to a running Postgres whose user may create
+ * databases: each test file then gets its own database there.
+ *
  * Usage:
  *   const ctx = await setupTestDb();
  *   // ctx.db is a real drizzle instance backed by Postgres
@@ -12,6 +15,7 @@
  *   await ctx.teardown();
  */
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
+import { randomUUID } from "node:crypto";
 import pg from "pg";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import * as schema from "@intake/db/schema";
@@ -23,20 +27,36 @@ const TEST_USER_ID = "test-user-integration";
 export interface TestDbContext {
   db: NodePgDatabase<typeof schema>;
   pool: pg.Pool;
-  container: StartedPostgreSqlContainer;
   testUserId: string;
   connectionString: string;
   teardown: () => Promise<void>;
 }
 
-export async function setupTestDb(): Promise<TestDbContext> {
-  const container = await new PostgreSqlContainer("postgres:16-alpine")
+async function startContainer(): Promise<{ connectionString: string; stop: () => Promise<unknown> }> {
+  const container: StartedPostgreSqlContainer = await new PostgreSqlContainer("postgres:16-alpine")
     .withDatabase("testdb")
     .withUsername("test")
     .withPassword("test")
     .start();
+  return { connectionString: container.getConnectionUri(), stop: () => container.stop() };
+}
 
-  const connectionString = container.getConnectionUri();
+async function createDatabase(serverUrl: string): Promise<{ connectionString: string; stop: () => Promise<unknown> }> {
+  const name = `test_${randomUUID().replaceAll("-", "")}`;
+  const run = async (statement: string) => {
+    const client = new pg.Client({ connectionString: serverUrl });
+    await client.connect();
+    await client.query(statement).finally(() => client.end());
+  };
+  await run(`CREATE DATABASE ${name}`);
+  const url = new URL(serverUrl);
+  url.pathname = `/${name}`;
+  return { connectionString: url.href, stop: () => run(`DROP DATABASE ${name}`) };
+}
+
+export async function setupTestDb(): Promise<TestDbContext> {
+  const server = process.env.TEST_PG_URL;
+  const { connectionString, stop } = await (server ? createDatabase(server) : startContainer());
 
   const pool = new pg.Pool({ connectionString });
   // An idle client that loses its connection emits "error" on the pool, and
@@ -94,13 +114,12 @@ export async function setupTestDb(): Promise<TestDbContext> {
   return {
     db,
     pool,
-    container,
     testUserId: TEST_USER_ID,
     connectionString,
     teardown: async () => {
       stopping = true;
       await pool.end();
-      await container.stop();
+      await stop();
     },
   };
 }

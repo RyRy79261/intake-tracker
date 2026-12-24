@@ -1,5 +1,5 @@
 /** The routes that show the shell's bars: Home, the app deep links and Settings. */
-const CHROME_ROUTES: ReadonlySet<string> = new Set(["/profile", "/", "/medications", "/journal", "/analytics", "/settings"]);
+const CHROME_ROUTES: ReadonlySet<string> = new Set(["/profile", "/", "/medications", "/journal", "/care", "/analytics", "/settings"]);
 
 /** Routes that show the Ward Console shell's sys-bar and bottom bar. */
 export function isChromeRoute(pathname: string | null): boolean {
@@ -32,9 +32,10 @@ export type ShellIconName =
   | "bowel"
   | "back"
   | "book"
-  | "journal";
+  | "journal"
+  | "care";
 
-export type ShellAppId = "meds" | "journal" | "metrics" | "history" | "profile" | "help";
+export type ShellAppId = "meds" | "journal" | "metrics" | "history" | "care" | "profile" | "help";
 
 /** Default window size on wide screens (read by the window manager, PR 3). */
 export type ShellAppSize = "S" | "M" | "L";
@@ -62,19 +63,20 @@ export const SHELL_APPS: Record<ShellAppId, ShellApp> = {
   journal: { id: "journal", title: "Journal", icon: "journal", color: "var(--color-journal)", size: "M", path: "/journal" },
   metrics: { id: "metrics", title: "Metrics", icon: "metrics", color: null, size: "L", path: "/analytics" },
   history: { id: "history", title: "History", icon: "history", color: null, size: "M", path: "/history" },
+  care: { id: "care", title: "Care", icon: "care", color: null, size: "L", path: "/care" },
   profile: { id: "profile", title: "Profile", icon: "profile", color: null, size: "M", path: "/profile" },
   help: { id: "help", title: "User Manual", icon: "book", color: null, size: "M", path: "/help" },
 };
 
 /** Apps with their own sys-bar button, in order (Profile is the avatar). */
-export const SYS_BAR_APPS = ["meds", "journal", "metrics", "history"] as const satisfies readonly ShellAppId[];
+export const SYS_BAR_APPS = ["meds", "journal", "metrics", "history", "care"] as const satisfies readonly ShellAppId[];
 
 // ---------------------------------------------------------------------------
 // Ward Console windows
 // ---------------------------------------------------------------------------
 
 /** Apps that open as a window. History is not one: it opens Metrics › Records. */
-export type WindowAppId = "meds" | "journal" | "metrics" | "profile" | "help";
+export type WindowAppId = "meds" | "journal" | "metrics" | "care" | "profile" | "help";
 
 /** Per-window state, e.g. `{ tab: "records" }` for Metrics. */
 export type WindowState = Record<string, string | number | boolean | null>;
@@ -86,8 +88,7 @@ export function resolveWindowApp(
 ): { app: WindowAppId; st: WindowState } | null {
   // History = Metrics on Records, unfiltered unless the caller filters it.
   if (app === "history") return { app: "metrics", st: { filter: "all", ...st, tab: "records" } };
-  if (app === "meds" || app === "journal" || app === "metrics" || app === "profile" || app === "help") return { app, st: { ...st } };
-  return null;
+  return { app, st: { ...st } };
 }
 
 /**
@@ -100,6 +101,7 @@ const WINDOW_ROUTE_APPS: Readonly<Record<string, ShellAppId>> = {
   "/journal": "journal",
   "/analytics": "metrics",
   "/history": "history",
+  "/care": "care",
   "/profile": "profile",
   "/help": "help",
 };
@@ -135,7 +137,7 @@ export function windowHref(app: WindowAppId, st?: WindowState): string {
     const slug = typeof st?.slug === "string" && st.slug ? st.slug : null;
     return slug ? `/help/${encodeURIComponent(slug)}` : "/help";
   }
-  if (app === "journal") return "/journal";
+  if (app === "journal" || app === "care") return SHELL_APPS[app].path;
   return app === "meds" ? "/medications" : "/profile";
 }
 

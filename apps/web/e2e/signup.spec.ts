@@ -34,7 +34,7 @@ import {
  *     needs a real "check your email" screen — see docs.)
  *
  * NOTE: not yet green against a live backend (none available when authored).
- * Selectors come from src/app/auth/sign-up-form.tsx; verify on the first run.
+ * Selectors come from src/app/(app)/auth/sign-up-form.tsx; verify on the first run.
  */
 const ENABLED = process.env.RUN_SIGNUP_E2E === "1";
 

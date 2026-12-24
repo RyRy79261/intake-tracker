@@ -232,6 +232,13 @@
       "when": 1796907212951,
       "tag": "0032_productive_major_mapleleaf",
       "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1798111159904,
+      "tag": "0033_marvelous_human_torch",
+      "breakpoints": true
     }
   ]
 }

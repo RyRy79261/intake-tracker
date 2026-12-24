@@ -1,6 +1,6 @@
-# Care: doctor access and medical records (proposal)
+# Care: doctor access and medical records
 
-Status: proposal, revised after the first review; nothing built. The clickable mock-up is `index.html` beside this file (sample data).
+Status: phases 1 and 2 are built. Phases 3 and 4 are a proposal. The clickable mock-up is `index.html` beside this file (sample data); where the two differ, the app is right.
 
 ## In short
 
@@ -61,6 +61,7 @@ You                         Doctor                         Server
 | Opening it | The page shows a button; only the button uses up the link | [Mail scanners open links](https://supabase.com/docs/guides/auth/auth-email-templates) and would burn it |
 | Where it signs in | Only the browser that opened the email. The tab that asked stays signed out | Otherwise a thief with link and code could wait for the doctor to click |
 | Session | 60 minutes from sign-in, not extended. Host-only, HttpOnly, SameSite=Strict cookie, holding a random token stored as a hash | |
+| Two patients | One browser holds one record. Opening another ends the first, and its tab closes the record | Two patients' logs can never mix |
 | Every request | Server re-checks: not revoked, not expired, not locked, and which data is allowed | Revoking works on the next request |
 
 **What this protects against:** a forwarded message, a leaked code, an old link found months later, someone guessing. Each alone gives nothing.
@@ -93,21 +94,26 @@ The server builds each row from a fixed list of allowed fields. Free-text notes,
 
 Before saving, **Preview as doctor** shows exactly what they will see, marked as a preview, with a way back to the form.
 
-**Edit** opens the same form filled in. Saving takes effect on the doctor's next request. A new code ends open sessions and resets the wrong tries; any other change leaves the link and code as they are. A revoked or ended access can be given again from the same place.
+**Edit** opens the same form filled in. Saving takes effect on the doctor's next request. A new code or a new email ends open sessions, and a new code resets the wrong tries; any other change leaves the link and code as they are. A revoked access can be given again from the same place: it needs a new code and gets a new link. **Remove from list** deletes the doctor with the log. There can be 50 doctors.
+
+The code is shown once, right after you set it. Only its hash is kept.
 
 ### Reading the times
 
 - **Approximate times** stay marked with `~`, as in the Journal.
-- **Time zone.** Times are shown in the zone each entry was logged in, with the zone named.
-- **Freshness.** Doctors read the server copy, so cloud sync must be on. The page says "Data up to 09:55".
+- **Time zone.** The page uses the zone most entries were logged in, and names it. An entry from another zone also shows its own time.
+- **No time.** An entry with only a date says "No time".
+- **Freshness.** Doctors read the server copy, so cloud sync must be on. The page says when the last change was received.
+- **Doses.** Only doses logged as taken or skipped are listed, without the reason for skipping.
+- **Length.** The page loads the newest 5,000 entries; a button loads earlier ones.
 
 ## 4. Architecture
 
-- **Care window.** New app id `care`, route `/care`, in `SHELL_APPS`, `SYS_BAR_APPS`, `WINDOW_APPS` and the phone swipe order. One more sys-bar button has to fit on a phone; if it does not, Care opens from Profile.
+- **Care window.** New app id `care`, route `/care`, in `SHELL_APPS`, `SYS_BAR_APPS`, `WINDOW_APPS` and the phone swipe order. The sys-bar buttons are a little narrower below 360 px, so it fits a phone.
 - **Doctor pages.** `/shared` (sign in), `/shared/open` (from the email), `/shared/record` (timeline). Fixed paths, secrets after the `#`, so the Android static export still builds.
-- **Kept apart from the app.** The root layout starts the service worker, the local database, sync, stock recalculation and the welcome dialog, and blocks zoom. None of that belongs on a doctor's computer. Move it into an `(app)` route group and give the doctor pages their own `(shared)` root layout.
-- **API.** `/api/care/*` for you, behind `withAuth`. `/api/shared/*` for the doctor, behind a new `withShareSession`, which returns only `{ grantId, ownerId, scope }` and can never pass as a login. Every response is `no-store`; pages are `noindex` and `no-referrer`.
-- **Queries.** One module, `lib/server/shared-timeline.ts`, reads Neon and decrypts the journal through the field vault. It cannot reuse the MCP queries as they are: those return notes and input text, and the dose query has no date range.
+- **Kept apart from the app.** The root layout starts the service worker, the local database, sync, stock recalculation and the welcome dialog, and blocks zoom. None of that belongs on a doctor's computer. So the app's pages sit in an `(app)` route group and `app/shared/` has its own root layout.
+- **API.** `/api/care/*` for you, behind `withAuth`. `/api/shared/*` for the doctor, behind a session of its own that can never pass as a login. Every response is `no-store`; pages are `noindex` and `no-referrer`.
+- **Queries.** One module, `lib/server/care/timeline.ts`, reads Neon and decrypts the journal through the field vault. It cannot reuse the MCP queries as they are: those return notes and input text, and the dose query has no date range.
 - **Online only.** Access rules live on the server, not in Dexie. A revoke queued offline would be a false promise, so the button needs a connection and says so.
 
 ### Email
@@ -120,7 +126,7 @@ The layout keeps Camp 404's structure (table, inline styles, dark header, one bu
 
 ## 5. Data
 
-### Phase 1: server-only tables
+### Server-only tables (built)
 
 ```
 care_contacts    id, user_id, name* (doctor or practice), email*, created_at, updated_at
@@ -131,16 +137,21 @@ share_grants     id, user_id, contact_id, label*
                  scope text[]                  the metrics in section 3
                  data_from, data_to            data_to empty = up to now
                  expires_at                    empty = until revoked
+                 round                         a new code, a new email or a revoke
+                                               starts the next one; links and
+                                               sessions of earlier rounds do not count
+                 last_email_at
                  revoked_at
                  created_at, updated_at
 
-share_links      token_hash, grant_id, expires_at, used_at, created_at
-share_sessions   token_hash, grant_id, expires_at, ended_at, last_seen_at, created_at
+share_links      token_hash, grant_id, round, expires_at, used_at, created_at
+share_sessions   token_hash, grant_id, round, expires_at, ended_at, last_seen_at, created_at
 share_log        id, grant_id, at, event, detail
-                 event: wrong_code | locked | email_sent | signed_in | viewed | signed_out | revoked
+                 event: created | changed | new_code | wrong_code | locked | email_sent |
+                        signed_in | viewed | signed_out | revoked
 ```
 
-`*` is encrypted with the field vault. All rows go when the account is deleted. The daily clean-up job removes used links and old sessions, and an access with its log 12 months after it ends. The log keeps no IP addresses.
+`*` is encrypted with the field vault. One access per doctor. All rows go when the account is deleted, or when cloud sync is turned back to this device only. The daily clean-up job removes used links and old sessions, and an access with its log 12 months after it ends. The log keeps no IP addresses.
 
 ### Later: medical records (synced like other health data)
 
@@ -167,7 +178,7 @@ No file storage. A known file is read in the browser, the numbers are shown for 
 
 ### EKG files
 
-The mock-up opens an EKG file in the browser with [`@intake/recordings`](../../../packages/recordings/README.md), the package the app will use. It reads EDF, MIT, ISHNE, SCP, HL7, GE, Philips, DICOM and CSV files. The page streams the file once from disk to build an outline and a heart rate, then reads only the seconds on screen. Nothing is uploaded, so the app never holds the recording. The doctor opens the file again on each visit.
+The mock-up opens an EKG file in the browser with [`@intake/recordings`](../../../packages/recordings/README.md), the same package the app uses. It reads EDF, MIT, ISHNE, SCP, HL7, GE, Philips, DICOM and CSV files. The page streams the file once from disk to build an outline and a heart rate, then reads only the seconds on screen. Nothing is uploaded, so the app never holds the recording. The doctor opens the file again on each visit.
 
 | File | Size | Time to open |
 |---|---|---|
@@ -205,11 +216,11 @@ Letters stay in Google Drive. The app holds the title, date, sender, summary and
 
 | | What | Needs from you |
 |---|---|---|
-| **1. Timed access and timeline** | Care window, doctors, access, sign-in, email, timeline, access log, privacy page | Resend key and sender address; cloud sync on |
-| **2. EKG on the lanes** | The recording behind the lanes, opened from the doctor's own disk and never uploaded (working in the mock-up) | Which recorder the practice uses, and whether it can export the raw file |
+| **1. Timed access and timeline** (built) | Care window, doctors, access, sign-in, email, timeline, access log, privacy page | Resend key and sender address; cloud sync on |
+| **2. EKG on the lanes** (built) | The recording behind the lanes, opened from the doctor's own disk and never uploaded | Whether the practice can export the raw file |
 | **3. Results** | Blood tests typed or pasted in, charts per analyte, letters and referrals as Drive links | A few real reports to model on |
 | **4. More** | Genetic results | |
 
-Phase 1 also changes `turbo.json` (new variables), `SECURITY.md`, the privacy page (Resend, doctor access), account deletion, and adds end-to-end tests for: wrong code, lock, used link, expired session, revoke while a doctor is reading, and a scope that hides a field.
+The end-to-end tests are in `apps/web/e2e/doctor-access.spec.ts`.
 
 **Not checked:** legal duties. This proposal assumes you sharing your own data. If other people get this feature, health-data law applies to you as the operator, and that needs proper advice first.
