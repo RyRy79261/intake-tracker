@@ -211,7 +211,7 @@ describe("signing in", () => {
     expect(header).toMatch(/Max-Age=10800/i);
     const { body } = await read(cookie);
     expect(body.rows.map((r) => r.title).sort()).toEqual(["81.4 kg", "Heart pounding"]);
-    expect(body.sessionEndsAt).toBe(Date.now() + HOUR);
+    expect(body.sessionEndsAt).toBe(Date.now() + 3 * HOUR);
     await read(cookie);
     expect(await events(id)).toEqual(["viewed", "signed_in", "email_sent", "created"]);
     expect((await list())[0]).toMatchObject({ name: "Dr M. Adler", email: EMAIL, status: "active", triesLeft: 10, lastSignIn: Date.now() });
