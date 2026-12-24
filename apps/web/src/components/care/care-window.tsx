@@ -41,7 +41,7 @@ import {
   useSaveDoctor,
 } from "@/hooks/use-care-queries";
 import { openSettings } from "@/hooks/use-window-history";
-import { CODE_MIN, NOTE_MAX, SUBJECT_MAX, standardSubject, type AccessStatus, type Doctor, type LogEvent, type Period, type Timeline } from "@/lib/care/contract";
+import { CODE_MIN, NAME_MAX, NOTE_MAX, SUBJECT_MAX, standardSubject, type AccessStatus, type Doctor, type LogEvent, type Period, type Timeline } from "@/lib/care/contract";
 import { BLANK, checkForm, formFor, formPeriod, makeCode, type DoctorForm, type FormField } from "@/lib/care/form";
 import { METRIC_KEYS, metricNames, type MetricKey } from "@/lib/care/metrics";
 import { dateText, lastDay, periodText, withEarlier } from "@/lib/care/period";
@@ -228,7 +228,7 @@ function Care({ cloud, myName }: { cloud: boolean; myName: string }) {
               </div>
             </article>
           ))}
-          {cloud ? <Button onClick={() => setScreen({ is: "form", form: { ...BLANK, patientName: myName } })}>Add a doctor</Button> : <SyncOff />}
+          {cloud ? <Button onClick={() => setScreen({ is: "form", form: { ...BLANK, patientName: myName.slice(0, NAME_MAX) } })}>Add a doctor</Button> : <SyncOff />}
         </div>
       );
   }

@@ -33,7 +33,7 @@ The research behind clinical timelines is [LifeLines](https://www.cs.umd.edu/pro
 | View | Use |
 |---|---|
 | **Log** (default) | Every entry in time order, like a diary. A meal is one entry: the foods and drinks, then one total per metric. "Jump to a time" scrolls it. Works on a phone, prints well |
-| **Lanes** (computer or tablet) | One row per metric along a time axis, with a chart of the EKG file above them. Buttons switch it between Heart rate, EKG and Movement, because the three have no scale in common. EKG opens at 10 seconds and goes back to the time shown before when it is left. Entries are written beside their marks where there is room. Pointing at a mark shows a card; clicking keeps it open. A card is at most 30% of the screen high and scrolls. Zoom from everything down to 10 seconds |
+| **Lanes** (computer or tablet) | One row per metric along a time axis, with a chart of the EKG file above them. Buttons switch it between Heart rate, EKG and Movement, because the three have no scale in common. EKG opens at 10 seconds (or stays where it is when single beats already show) and goes back to the time shown before when it is left. Entries are written beside their marks where there is room. Pointing at a mark shows a card; clicking keeps it open. A card is at most 30% of the screen high and scrolls. Zoom from everything down to 10 seconds |
 
 A third layout, one moment with 30 minutes either side, was tried and dropped. Doctor pages and the email are dark only; printing uses black on white.
 
@@ -192,7 +192,7 @@ On the lanes:
 - **EKG marks** is the first row: button presses, rhythm notes and comments from the file, with the same cards as the log. A press is also a dashed line across all rows.
 - **A pause of the recorder stays empty.** It is not closed up, so everything after it still sits at the right time.
 - **Wrong clock.** Correct the start by hand, or open a press and pick the log entry that is the same moment. The page says how far off times can be when it is more than a few seconds.
-- **The EKG view is drawn on EKG paper:** 25 mm a second and 10 mm to the millivolt in proportion, so small boxes are square. Beats too tall for their strip get half the height. The size of a box is written on the chart. Slow drift is taken out, which can shift the ST segment, and the page says so.
+- **The EKG view is drawn on EKG paper:** 25 mm a second and 10 mm to the millivolt in proportion, so small boxes are square. Beats too tall for their strip are halved in height until they fit. The size of a box is written on the chart. Slow drift is taken out, which can shift the ST segment, and the page says so.
 - **Several leads:** the first three are on, each in a strip of its own; the others are a button away. Leads that were calculated and not recorded say so.
 - **Something missing in a CSV** (unit, rate, which column): the page asks, and shows the first lines.
 - Times in the log marked `~` are drawn as dashed outlines.

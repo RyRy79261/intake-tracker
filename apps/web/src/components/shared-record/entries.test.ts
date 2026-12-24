@@ -31,6 +31,11 @@ const MEAL = [
 const only = (...metrics: MetricKey[]) => MEAL.filter((r) => metrics.includes(r.metric));
 
 describe("entriesOf", () => {
+  it("keeps a drink whose name is also the name of a metric", () => {
+    const [entry] = entriesOf([row("alcohol", "Water", "330 ml, 5%", 1.3), row("water", "Water", "300 ml", 300)]);
+    expect(entry!.lines).toEqual([{ title: "Water", detail: "330 ml, 5%" }]);
+  });
+
   it("reads a meal as one entry: what it was, then one total per metric", () => {
     expect(entriesOf(MEAL)).toEqual([
       {

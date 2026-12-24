@@ -231,7 +231,7 @@ describe("signing in", () => {
 
   it("sends the owner's name and note, stored encrypted, and keeps them through an edit that leaves them out", async () => {
     const note = "Palpitations since May.\nPlease look at 12 January.";
-    const { id, link } = await add({ patientName: "Sam  Patient", emailSubject: "My logs\r\nBcc: x@example.com", note: ` ${note.replace("\n", "\r\n")} ` });
+    const { id, link } = await add({ patientName: "Sam  Patient", emailSubject: "My logs\r\nBcc: x@example.com", note: ` ${note.replaceAll("\n", "\r\n")} ` });
     const stored = async () => (await ctx.db.select().from(schema.shareGrants).where(eq(schema.shareGrants.id, id)))[0]!;
     expect(await stored()).toMatchObject({ patientName: expect.stringMatching(/^f1:/), note: expect.stringMatching(/^f1:/) });
     expect((await list())[0]).toMatchObject({ patientName: "Sam Patient", note });

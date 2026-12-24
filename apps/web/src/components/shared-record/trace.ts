@@ -96,7 +96,11 @@ export function paperOf(ekg: OpenEkg, width: number, height: number, spanSec: nu
   const band = height / Math.max(1, leads.length);
   const tallest = Math.max(1e-9, ...leads.map((l) => ekg.outlines[l.id]?.height ?? 0));
   const micro = leads.every((l) => ekg.info.channels.find((c) => c.id === l.channels[0])?.unit === "uV");
-  const zeros = (line: number) => leads.map((_, i) => Math.max(1, Math.round((band * (i + 0.62)) / line)) * line);
+  const zeros = (small: number, big = small) => {
+    // On a large line, unless a strip is too low for that: then two leads would share one.
+    const line = band >= big * 1.5 ? big : small;
+    return leads.map((_, i) => Math.max(1, Math.round((band * (i + 0.62)) / line)) * line);
+  };
   const box = (width / spanSec) * SMALL_BOX_SEC;
   if (!micro) {
     const line = box * 5 >= 6 ? 5 * SMALL_BOX_SEC : 1;
@@ -111,7 +115,7 @@ export function paperOf(ekg: OpenEkg, width: number, height: number, spanSec: nu
       perUnit: box / mv / 1000,
       small: { sec: SMALL_BOX_SEC, px: box },
       big: { sec: SMALL_BOX_SEC * 5, px: box * 5 },
-      zero: zeros(box * 5),
+      zero: zeros(box, box * 5),
       text: `Small box 0.04 s, ${small} mV. Large box 0.2 s, ${big} mV.`,
     };
   }

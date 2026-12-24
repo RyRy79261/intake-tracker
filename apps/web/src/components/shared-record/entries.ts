@@ -36,7 +36,7 @@ function intakeEntry(rows: readonly TimelineRow[]): Entry {
   for (const metric of NAMED)
     for (const row of rows.filter((r) => r.metric === metric)) {
       // A drink with alcohol and caffeine is two records with one name; so is a food with either.
-      const same = metric !== "eating" && rows.some((r) => r.title === row.title && NAMED.indexOf(r.metric) < NAMED.indexOf(metric));
+      const same = NAMED.slice(0, NAMED.indexOf(metric)).some((m) => rows.some((r) => r.metric === m && r.title === row.title));
       if (!same) lines.push({ title: row.title, detail: row.detail });
     }
   const sums = METRIC_KEYS.flatMap((metric) => {

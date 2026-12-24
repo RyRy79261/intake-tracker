@@ -9,6 +9,7 @@ export const MAX_TRIES = 10;
 export const CODE_MIN = 6;
 export const NOTE_MAX = 600;
 export const SUBJECT_MAX = 120;
+export const NAME_MAX = 120;
 
 /** The subject of the sign-in email, unless the owner wrote their own. */
 export const standardSubject = (patientName: string): string =>
@@ -47,14 +48,14 @@ const oneLine = (max: number) =>
     .pipe(z.string().max(max));
 
 const doctorFields = {
-  name: z.string().trim().min(1).max(120),
+  name: z.string().trim().min(1).max(NAME_MAX),
   email: EmailSchema,
   scope: ScopeSchema,
   ...periodFields,
   /** Null = until revoked. */
   expiresAt: instant.nullable(),
   /** These three are for the sign-in email. Left out of an edit, the old ones stay. */
-  patientName: oneLine(120).optional(),
+  patientName: oneLine(NAME_MAX).optional(),
   emailSubject: oneLine(SUBJECT_MAX).optional(),
   note: z
     .string()

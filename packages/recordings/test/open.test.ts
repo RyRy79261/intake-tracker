@@ -120,6 +120,17 @@ describe("the outline and the heart rate", () => {
     expect(Math.max(...marked.map((t) => Math.min(...[...beatsSec].map((b) => Math.abs(b - t)))))).toBeLessThan(0.05);
   });
 
+  it("is not thrown off by four jolts far apart", async () => {
+    // Faint beats, then four seconds of flat signal around each jolt, then the same beats.
+    const wave = (t: number, at: number, width: number) => Math.exp(-(((t - at) / width) ** 2));
+    const jolts = (sec: number) => sec >= 60 && sec < 80;
+    const at = (t: number) => (jolts(t) ? 25_000 * wave((t - 60) % 5, 2.5, 0.012) : 150 * wave(t % 1, 0.2, 0.012));
+    const signals = [{ label: "ECG", n: rate, value: (s: number, i: number) => Math.round(at(s + i / rate)) }];
+    const recording = await ready(named("jolts.edf", makeEdf({ onsets: Array.from({ length: 160 }, (_, s) => s), signals })));
+    const { beatsSec } = await recording.overview("ECG");
+    expect([...beatsSec].filter((t) => t >= 90 && t < 150)).toHaveLength(60);
+  });
+
   it("says nothing where there is only noise", async () => {
     let seed = 3;
     const noise = () => { seed = (seed * 48271) % 2147483647; return Math.round((seed / 1073741823 - 1) * 200); };

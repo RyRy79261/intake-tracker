@@ -58,6 +58,17 @@ describe("the EKG paper", () => {
     expect(zero.at(-1)).toBeLessThan(260);
   });
 
+  it("keeps many leads apart at every zoom", () => {
+    for (const leads of [1, 2, 3, 6, 8, 12])
+      for (const span of [4, 10, 15, 60]) {
+        const { zero } = paperOf(sheet(Array(leads).fill(1000)), 900, 260, span);
+        zero.forEach((y, i) => {
+          expect(y).toBeGreaterThan((260 / leads) * i);
+          expect(y).toBeLessThanOrEqual((260 / leads) * (i + 1));
+        });
+      }
+  });
+
   it("draws one line a second and millivolt further out", () => {
     const { small, text } = paperOf(sheet([1500]), 1000, 260, 60);
     expect(small).toBeNull();
