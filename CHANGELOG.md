@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.54.0](https://github.com/RyRy79261/intake-tracker/compare/v1.53.0...v1.54.0) (2026-12-25)
+
+
+### Features
+
+* **mcp:** let Claude set up and manage doctor access ([#508](https://github.com/RyRy79261/intake-tracker/issues/508)) ([d8861fa](https://github.com/RyRy79261/intake-tracker/commit/d8861fa1fe1032d6483a3a1b9bcbbd8cc81eb6c6))
+
 ## [1.53.0](https://github.com/RyRy79261/intake-tracker/compare/v1.52.0...v1.53.0) (2026-12-24)
 
 
