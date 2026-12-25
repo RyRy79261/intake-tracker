@@ -8,7 +8,7 @@ import { z } from "zod";
 import type { ServerContext } from "@modelcontextprotocol/server";
 import { writeMcpAudit } from "@/lib/mcp/audit";
 import { isValidTimeZone } from "@/lib/mcp/day-window";
-import { JOURNAL_SCOPE, READ_SCOPE, WRITE_SCOPE } from "@/lib/mcp/scopes";
+import { CARE_SCOPE, JOURNAL_SCOPE, READ_SCOPE, WRITE_SCOPE } from "@/lib/mcp/scopes";
 import { isFutureTimestamp } from "@intake/core/record-schemas";
 
 export const ONE_YEAR_MS = 365 * 24 * 60 * 60_000;
@@ -79,14 +79,14 @@ export async function runTool<TArgs extends Record<string, unknown>>(
   args: TArgs,
   argsForAudit: Record<string, unknown> | null,
   body: (userId: string) => Promise<unknown>,
-  opts: { write?: boolean; journal?: boolean } = {},
+  opts: { write?: boolean; journal?: boolean; care?: boolean } = {},
 ) {
   const started = Date.now();
   const { userId, clientId, scopes } = getAuth(ctx);
   // Each tool needs its own scope: a write-only grant must not read. The
-  // journal needs its own grant on top.
+  // journal and doctor access each need their own grant on top.
   const base = opts.write ? WRITE_SCOPE : READ_SCOPE;
-  const missing = [base, ...(opts.journal ? [JOURNAL_SCOPE] : [])].find((s) => !scopes.includes(s));
+  const missing = [base, ...(opts.care ? [CARE_SCOPE] : []), ...(opts.journal ? [JOURNAL_SCOPE] : [])].find((s) => !scopes.includes(s));
   if (missing) {
     void writeMcpAudit({
       userId,
@@ -101,7 +101,9 @@ export async function runTool<TArgs extends Record<string, unknown>>(
       content: [
         {
           type: "text" as const,
-          text: missing === JOURNAL_SCOPE
+          text: missing === CARE_SCOPE
+            ? "This connection was approved before Claude could manage doctor access. To let Claude add doctors and choose what they see, remove the intake-tracker connector in Claude's settings and connect it again, then approve the new access."
+            : missing === JOURNAL_SCOPE
             ? "This connection was approved before Claude could use the medical journal. To let Claude read or add journal entries, remove the intake-tracker connector in Claude's settings and connect it again, then approve the new access."
             : opts.write
             ? "This connection can only read. To let Claude log entries, remove the intake-tracker connector in Claude's settings and connect it again, then approve the new access."

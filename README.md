@@ -395,7 +395,7 @@ AI features require an authenticated Neon Auth session and a server-side `ANTHRO
 
 ## Claude Custom Connector (MCP)
 
-The app ships a [Model Context Protocol](https://modelcontextprotocol.io) server so you can attach **your own data** to a Claude chat as a custom connector and ask Claude to query it directly — "what was my average BP last week?", "how much water have I logged today?", "list my active medications". It reads your data; with the `intake-tracker:write` scope granted it can also log meals and drinks, and delete only the entries it logged. It cannot edit records or delete entries you logged in the app.
+The app ships a [Model Context Protocol](https://modelcontextprotocol.io) server so you can attach **your own data** to a Claude chat as a custom connector and ask Claude to query it directly — "what was my average BP last week?", "how much water have I logged today?", "list my active medications". It reads your data; with the `intake-tracker:write` scope granted it can also log entries, and delete only the entries it logged; with `intake-tracker:care` it can manage which doctors see your records. It cannot edit records or delete entries you logged in the app.
 
 ### Prerequisites
 
@@ -455,8 +455,17 @@ MCP_PUBLIC_URL=https://your-app.example.com
 | `refill_stock` *(write)* | add pills to a medicine's stock |
 | `delete_logged_entry` *(write)* | remove a meal or drink Claude logged |
 | `delete_logged_record` *(write)* | remove a reading, journal entry, extra dose or refill Claude logged |
+| `list_doctors` *(care)* | the doctors with access, what they see and until when |
+| `count_shareable_records` *(care)* | how many records each metric has in a period |
+| `preview_doctor_access` *(care)* | exactly what a doctor sees, or would see |
+| `get_doctor_link` / `get_doctor_log` *(care)* | a doctor's link; who looked and when |
+| `add_doctor` *(write, care)* | give a doctor access; returns the link and the code |
+| `update_doctor` *(write, care)* | change details, metrics, days, end or code; give access again |
+| `revoke_doctor` / `remove_doctor` *(write, care)* | end an access; take a doctor off the list |
 
-The connector does what the voice log does. It never adds or changes
+The connector does what the voice log does, and all of what the Care window
+does. A connection made before doctor access was added has to be removed and
+connected again to approve it. The connector never adds or changes
 prescriptions, schedules, titration plans or settings, and it removes only what
 it logged itself. Conditions reach Claude only while "Share conditions with
 AI" is on.

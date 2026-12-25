@@ -251,6 +251,10 @@ test.describe("MCP connector handshake", () => {
         "log_blood_pressure",
         "log_dose",
         "delete_logged_record",
+        "list_doctors",
+        "preview_doctor_access",
+        "add_doctor",
+        "revoke_doctor",
       ];
       for (const name of expectedTools) {
         expect(body, `tools/list missing ${name}`).toContain(name);

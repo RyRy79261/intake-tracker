@@ -28,6 +28,11 @@ export const MCP_READ_TOOL_CONSENT = {
   get_profile:
     "Your medical conditions and app settings (daily limits, day start, home time zone)",
   list_insight_reports: "AI analyses saved in the app",
+  list_doctors: "The doctors you gave access: name, email, what they can see and your note to them",
+  get_doctor_log: "When each doctor signed in, looked, or typed a wrong code",
+  get_doctor_link: "The link you give a doctor",
+  count_shareable_records: "How many records you have of each metric, to choose what a doctor sees",
+  preview_doctor_access: "What a doctor sees, or would see",
 } as const;
 
 export const MCP_WRITE_TOOL_CONSENT = {
@@ -45,6 +50,10 @@ export const MCP_WRITE_TOOL_CONSENT = {
   delete_logged_entry: "Remove a meal or drink that Claude logged (never one you logged)",
   delete_logged_record:
     "Remove a reading, journal entry, extra dose or refill that Claude logged (never one you logged)",
+  add_doctor: "Give a doctor access to your records: the metrics and dates Claude sets up with you",
+  update_doctor: "Change a doctor's details, code, metrics, dates or end date, or give access again",
+  revoke_doctor: "End a doctor's access",
+  remove_doctor: "Take a doctor off your list, with the log of when they looked",
 } as const;
 
 export const MCP_TOOL_CONSENT = {
@@ -61,20 +70,39 @@ export const MCP_TOOL_NAMES = Object.keys(MCP_TOOL_CONSENT) as McpToolName[];
 /** The tools that also need the journal scope. */
 export const JOURNAL_TOOLS: readonly McpToolName[] = ["query_journal", "add_journal_entry"];
 
-const lines = (catalog: Record<string, string>, journal: boolean) =>
+/** The tools that also need the care scope. */
+export const CARE_TOOLS: readonly McpToolName[] = [
+  "list_doctors",
+  "get_doctor_log",
+  "get_doctor_link",
+  "count_shareable_records",
+  "preview_doctor_access",
+  "add_doctor",
+  "update_doctor",
+  "revoke_doctor",
+  "remove_doctor",
+];
+
+interface Asked {
+  journal?: boolean;
+  care?: boolean;
+}
+
+const lines = (catalog: Record<string, string>, { journal = true, care = true }: Asked) =>
   Object.entries(catalog)
     .filter(([name]) => journal || !JOURNAL_TOOLS.includes(name as McpToolName))
+    .filter(([name]) => care || !CARE_TOOLS.includes(name as McpToolName))
     .map(([, line]) => line);
 
 /**
- * One line per exposed data category, in registration order. The journal's
- * line shows only when the journal scope is asked for.
+ * One line per exposed data category, in registration order. The lines of the
+ * journal and of doctor access show only when their scope is asked for.
  */
-export function consentDataCategories(opts: { journal?: boolean } = {}): string[] {
-  return Array.from(new Set(lines(MCP_READ_TOOL_CONSENT, opts.journal ?? true)));
+export function consentDataCategories(asked: Asked = {}): string[] {
+  return Array.from(new Set(lines(MCP_READ_TOOL_CONSENT, asked)));
 }
 
 /** One line per change the write scope allows. */
-export function consentWriteActions(opts: { journal?: boolean } = {}): string[] {
-  return lines(MCP_WRITE_TOOL_CONSENT, opts.journal ?? true);
+export function consentWriteActions(asked: Asked = {}): string[] {
+  return lines(MCP_WRITE_TOOL_CONSENT, asked);
 }
