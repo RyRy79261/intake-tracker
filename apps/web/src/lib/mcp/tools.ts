@@ -11,8 +11,9 @@
  * The read tools need the `intake-tracker:read` scope and the log tools the
  * `intake-tracker:write` scope, both granted on the consent screen; a token
  * granted before the write scope existed is refused with a message to
- * reconnect. The log tools add meals and drinks and remove only
- * entries the connector itself logged — nothing else can be changed.
+ * reconnect. The log tools add entries and remove only those the connector
+ * itself logged. Doctor access (./care-tools) can be managed in full, with
+ * its own scope.
  */
 import { z } from "zod";
 import type { McpServer } from "@modelcontextprotocol/server";
@@ -65,6 +66,7 @@ import {
 } from "@/lib/mcp/record-writes";
 import { deleteMedicationRecord } from "@/lib/mcp/medication-writes";
 import { registerMedicationWriteTools } from "@/lib/mcp/medication-tools";
+import { registerCareReadTools, registerCareWriteTools } from "@/lib/mcp/care-tools";
 
 const DELETABLE_KINDS = [
   "sodium",
@@ -336,6 +338,8 @@ export function registerReadOnlyTools(server: McpServer): void {
         listInsightReports(userId, args.limit),
       ),
   );
+
+  registerCareReadTools(server);
 }
 
 // ─── Log tools ────────────────────────────────────────────────────────
@@ -684,4 +688,5 @@ export function registerWriteTools(server: McpServer): void {
   );
 
   registerMedicationWriteTools(server);
+  registerCareWriteTools(server);
 }

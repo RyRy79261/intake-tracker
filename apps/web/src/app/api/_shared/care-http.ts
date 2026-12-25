@@ -4,8 +4,8 @@ import { NextResponse, type NextRequest } from "next/server";
 import type { z } from "zod";
 import { parseJsonBody, zodErrorResponse } from "@/app/api/_shared/validation";
 import { withAuth } from "@/lib/auth-middleware";
-import { APP_ORIGIN } from "@/lib/native-auth-link";
 import { CareError } from "@/lib/server/care/doctors";
+import { shareOriginOr } from "@/lib/server/care/origin";
 import { checkSession, type ShareSession } from "@/lib/server/care/sign-in";
 import { sessionId } from "@/lib/server/care/secrets";
 import { SESSION_HEADER, type SessionRefusal } from "@/lib/care/contract";
@@ -28,15 +28,7 @@ export function answer(body: unknown, status = 200): NextResponse {
   return NextResponse.json(body, { status, headers: { "Cache-Control": "no-store" } });
 }
 
-/**
- * Where links in emails point. Never taken from the request on a deployment:
- * a forged Host header would send the doctor's one-time link elsewhere.
- */
-export function shareOrigin(request: NextRequest): string {
-  if (process.env.VERCEL_ENV === "production") return APP_ORIGIN;
-  const preview = process.env.VERCEL_BRANCH_URL ?? process.env.VERCEL_URL;
-  return preview ? `https://${preview}` : request.nextUrl.origin;
-}
+export const shareOrigin = (request: NextRequest): string => shareOriginOr(request.nextUrl.origin);
 
 export async function readBody<T extends z.ZodType>(
   request: NextRequest,

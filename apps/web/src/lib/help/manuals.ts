@@ -550,6 +550,15 @@ export const MANUALS: Manual[] = [
         },
       },
       {
+        heading: "Letting Claude set it up",
+        body: "If Claude is connected to this app, you can ask it to do all of this for you. For example: find my cardiologist's address in my email, give them my blood pressure and journal from 12 January, and write a short note. Claude should show you the address, the metrics, the dates and the note before it gives access.",
+        bullets: [
+          "Connected before this was added? Disconnect the app in Claude's settings, connect it again and approve doctor access.",
+          "Claude gets the link and the code back. Send the link, and say the code by phone or in person, never both in one message.",
+          "In Claude, keep the tools that add or change a doctor on Ask, so nothing is shared without your tap.",
+        ],
+      },
+      {
         heading: "What the doctor does",
         body: "They open the link and enter their email and the code. An email brings a second link, which works once within 10 minutes. After that they can read for 3 hours, then sign in the same way again.\n\nThe log is in time order, and they can jump to a time, filter by metric and print. On a wider screen, Lanes puts the entries on a time axis. There they can open an EKG file from their own computer, drawn above your entries on the same time axis, and switch between heart rate, EKG and movement. The file is not uploaded.",
       },

@@ -7,10 +7,10 @@ import { careContacts, shareGrants, shareLog } from "@intake/db/schema";
 import {
   MAX_TRIES,
   type Doctor,
-  type EditDoctor,
   type LogEvent,
   type LogItem,
   type NewDoctor,
+  type PatchDoctor,
 } from "@/lib/care/contract";
 import { isMetricKey } from "@/lib/care/metrics";
 import { atomically } from "@/lib/server/atomic";
@@ -43,12 +43,8 @@ type Contact = typeof careContacts.$inferSelect;
 export const contactName = (c: Contact): string => decryptField(c.name, contactAad(c.userId, c.id, "name"));
 export const contactEmail = (c: Contact): string => decryptField(c.email, contactAad(c.userId, c.id, "email"));
 
-function contactColumns(userId: string, id: string, input: Pick<NewDoctor, "name" | "email">) {
-  return {
-    name: encryptField(input.name, contactAad(userId, id, "name")),
-    email: encryptField(input.email, contactAad(userId, id, "email")),
-  };
-}
+const nameColumn = (userId: string, id: string, name: string) => ({ name: encryptField(name, contactAad(userId, id, "name")) });
+const emailColumn = (userId: string, id: string, email: string) => ({ email: encryptField(email, contactAad(userId, id, "email")) });
 
 function freshLink(userId: string, grantId: string) {
   const link = newToken();
@@ -83,7 +79,7 @@ export function ownWords(g: Pick<Grant, "id" | "userId" | keyof OwnWords>): OwnW
 }
 
 /** Only what was sent: an edit without them keeps the old ones. */
-const ownWordColumns = (userId: string, rowId: string, input: Pick<EditDoctor, keyof OwnWords>): Partial<OwnWords> =>
+const ownWordColumns = (userId: string, rowId: string, input: Pick<PatchDoctor, keyof OwnWords>): Partial<OwnWords> =>
   Object.fromEntries(
     OWN_WORDS.flatMap((field) => {
       const value = input[field];
@@ -134,7 +130,7 @@ export async function addDoctor(userId: string, input: NewDoctor, now = Date.now
   const [contactId, id] = [randomUUID(), randomUUID()];
   const stamps = { createdAt: now, updatedAt: now };
   await atomically((tx) => [
-    tx.insert(careContacts).values({ id: contactId, userId, ...contactColumns(userId, contactId, input), ...stamps }),
+    tx.insert(careContacts).values({ id: contactId, userId, ...nameColumn(userId, contactId, input.name), ...emailColumn(userId, contactId, input.email), ...stamps }),
     tx.insert(shareGrants).values({
       id,
       userId,
@@ -156,27 +152,35 @@ export async function addDoctor(userId: string, input: NewDoctor, now = Date.now
 /**
  * Change an access. It counts from the doctor's next request.
  *
+ * Only the fields that were sent are written, so two edits at once cannot undo
+ * each other: a new note must not bring back a metric that was just removed.
+ *
  * A new code clears the wrong tries. A new code or address ends open sessions
  * and unused emailed links. Giving revoked access again always takes a new
  * code and makes a new link, because the old ones may be why it was revoked.
  */
-export async function editDoctor(userId: string, id: string, input: EditDoctor, now = Date.now()): Promise<void> {
-  checkEnd(input.expiresAt, now);
+export async function editDoctor(userId: string, id: string, input: PatchDoctor, now = Date.now()): Promise<void> {
   const { grant, contact } = await find(userId, id);
+  checkEnd(input.expiresAt === undefined ? grant.expiresAt : input.expiresAt, now);
   const wasRevoked = grant.revokedAt !== null;
   if (wasRevoked && input.code === undefined) throw new CareError("Set a new code to give access again.", 400);
-  const newEmail = !sameEmail(readable(() => contactEmail(contact), ""), input.email);
+  const newEmail = input.email !== undefined && !sameEmail(readable(() => contactEmail(contact), ""), input.email);
   const newCode = input.code !== undefined;
   const event: LogEvent = wasRevoked ? "created" : newCode ? "new_code" : "changed";
 
   await atomically((tx) => [
     tx
       .update(careContacts)
-      .set({ ...contactColumns(userId, contact.id, input), updatedAt: now })
+      .set({
+        ...(input.name !== undefined && nameColumn(userId, contact.id, input.name)),
+        ...(input.email !== undefined && emailColumn(userId, contact.id, input.email)),
+        updatedAt: now,
+      })
       .where(and(eq(careContacts.id, contact.id), eq(careContacts.userId, userId))),
     tx
       .update(shareGrants)
       .set({
+        // Drizzle leaves out a column that is undefined.
         scope: input.scope,
         dataFrom: input.dataFrom,
         dataTo: input.dataTo,

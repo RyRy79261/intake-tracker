@@ -263,6 +263,20 @@ describe("authorize GET — signed in", () => {
     expect(without).toContain("Log meals");
   });
 
+  it("lists doctor access only when the care scope is asked for", async () => {
+    getSessionMock.mockResolvedValue({
+      data: { user: { id: "user-1", email: "user@example.test" } },
+    });
+
+    const all = await (await GET(makeRequest(authorizeParams()))).text();
+    expect(all).toContain("Give a doctor access to your records");
+
+    const without = await (
+      await GET(makeRequest(authorizeParams({ scope: "intake-tracker:read intake-tracker:write" })))
+    ).text();
+    expect(without).not.toMatch(/doctor/i);
+  });
+
   it("renders consent and retires the marker after a successful sign-in", async () => {
     getSessionMock.mockResolvedValue({
       data: { user: { id: "user-1", email: "user@example.test" } },

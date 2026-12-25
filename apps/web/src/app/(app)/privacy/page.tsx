@@ -157,6 +157,13 @@ export default function PrivacyPolicyPage() {
           subject and note are in it as you wrote them.
         </p>
         <p>
+          If you connect the Claude connector and approve doctor access, Claude
+          (Anthropic) can see this list and what a doctor sees, and can add,
+          change and remove doctors for you. It then also receives the link and
+          a new code. Our record of what Claude did keeps no names, addresses,
+          notes, links or codes.
+        </p>
+        <p>
           A doctor can open a heart recording (EKG file) over your logs. It is
           read in their browser and is not sent to us.
         </p>

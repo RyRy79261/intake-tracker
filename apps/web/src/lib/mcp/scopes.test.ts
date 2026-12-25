@@ -7,12 +7,13 @@ import {
   READ_SCOPE,
   WRITE_SCOPE,
   JOURNAL_SCOPE,
+  CARE_SCOPE,
 } from "@/lib/mcp/scopes";
 
 describe("mcp/scopes", () => {
   describe("parseScopeString", () => {
-    it("grants read, write and journal when no scope is named", () => {
-      expect(parseScopeString(undefined)).toEqual([READ_SCOPE, WRITE_SCOPE, JOURNAL_SCOPE]);
+    it("grants every scope when no scope is named", () => {
+      expect(parseScopeString(undefined)).toEqual([READ_SCOPE, WRITE_SCOPE, JOURNAL_SCOPE, CARE_SCOPE]);
       expect(parseScopeString("")).toEqual([...DEFAULT_SCOPES]);
     });
     it("grants read alone when only read is asked for", () => {

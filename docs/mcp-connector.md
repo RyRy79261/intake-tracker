@@ -13,10 +13,10 @@ new credentials, no second account, no static tokens.
 
 ## Non-goals
 
-- **Narrow writes only.** The connector can log meals and drinks and remove
-  entries it logged itself (see [Log tools](#log-tools)). It cannot edit or
-  delete anything the user logged, and has no tools for medications, doses,
-  weight, blood pressure or settings.
+- **Narrow writes only.** The connector can log entries and remove those it
+  logged itself (see [Log tools](#log-tools)), and manage doctor access (see
+  [Doctor access tools](#doctor-access-tools)). It cannot edit or delete
+  anything the user logged, and cannot change prescriptions or settings.
 - **No new identity provider.** Identity stays in Neon Auth. We are not
   adding Better Auth or any second auth library.
 - **No Claude Desktop / Claude Code path.** This iteration targets
@@ -380,6 +380,38 @@ A token granted before the write scope existed stays read-only: the log
 tools answer with a message to reconnect the connector, and the user approves
 the new access on the consent screen.
 
+### Doctor access tools
+
+`src/lib/mcp/care-tools.ts` (tools) and `src/lib/mcp/care.ts` (work) cover
+everything the Care window does. They call the same functions and schemas as
+`/api/care/*`; the rules of who sees what stay in `src/lib/server/care/`.
+
+| Tool | Care window | Also needs |
+|------|-------------|------------|
+| `list_doctors` | the list | read |
+| `get_doctor_log` | Who looked | read |
+| `get_doctor_link` | Link and code | read |
+| `count_shareable_records` | the numbers in the Filter | read |
+| `preview_doctor_access` | Preview as doctor | read |
+| `add_doctor` | Give access | write |
+| `update_doctor` | Edit, Set a new code, Give access again | write |
+| `revoke_doctor` / `remove_doctor` | Revoke access / Remove | write |
+
+- **Scope:** all need `intake-tracker:care`. If the journal is among the
+  metrics, `intake-tracker:journal` too: otherwise a connection without it
+  could share the journal with an address it reads.
+- **Days, not instants:** `logs_from`, `logs_to` and `access_ends` are calendar
+  days in the user's zone, last day included. `null` is no limit; left out of
+  `update_doctor` keeps the exact old moment. `logs_from` must always be given
+  to `add_doctor`, so "everything" is never the result of forgetting it.
+- **Refusals** come back as `{ ok: false, message }`.
+- **Retries:** an address already on the list is refused unless
+  `allow_same_email` is set, so a repeated call gives no second access.
+- **The code** is returned once, by the call that set it. The descriptions say
+  to hand it over apart from the link.
+- **Hostile text:** Claude may read the address from an email. See Doctor
+  access in `SECURITY.md`.
+
 ### 4. Audit logging
 
 Every successful `tools/call` writes a server-side audit row (a new
@@ -413,8 +445,10 @@ revoke from settings.
 - `intake-tracker:read` — read access to all user-scoped tables listed
   above.
 - `intake-tracker:write` — the log tools.
+- `intake-tracker:journal` — the medical journal, on top of read or write.
+- `intake-tracker:care` — doctor access, on top of read or write.
 
-A request that names no scope (claude.ai sends none) gets both, and the
+A request that names no scope (claude.ai sends none) gets all four, and the
 consent screen lists what Claude can read and what it can log. A client that
 asks for `intake-tracker:read` alone gets a read-only grant, and the screen
 says so. Refresh keeps the scope of the original grant.

@@ -213,6 +213,8 @@ Letters stay in Google Drive. The app holds the title, date, sender, summary and
 6. **Log.** Jump to a time, filters, Lanes, print, time left, "Sign out".
 7. **You** see who looked and when. You can change what is shared, set or move the end date, change the code or revoke.
 
+Claude can do steps 1, 2, 3 and 7 through the MCP connector, with the same rules: see "Doctor access tools" in `docs/mcp-connector.md`.
+
 ## 8. Phases
 
 | | What | Needs from you |

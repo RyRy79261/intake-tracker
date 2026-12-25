@@ -51,6 +51,7 @@ Workflow: edit `src/db/schema.ts`, run `pnpm db:generate` (emits a numbered SQL 
 
 The Care window (`components/care/`, `/api/care/*`) gives a doctor timed access to picked metrics and dates; the doctor reads them at `/shared` (`src/app/shared/`, `/api/shared/*`) without an account. Rules live in `lib/server/care/`, the wire types in `lib/care/contract.ts`, the metrics in `lib/care/metrics.ts`. Its five tables (`careContacts`, `shareGrants`, `shareLinks`, `shareSessions`, `shareLog`) are server-only: not in Dexie, not synced. `components/shared-record/` is the log and the lanes, used by the doctor's page and by the owner's preview.
 A new field or metric reaches the doctor only through `lib/server/care/timeline.ts`; never pass notes or whole rows on. `docs/prototypes/doctor-access/README.md` is the spec, `SECURITY.md` the threat model.
+The MCP tools for it (`lib/mcp/care-tools.ts`, work in `lib/mcp/care.ts`, scope `intake-tracker:care`) mirror the Care window: when an action is added to one, add it to the other.
 Emails go through Resend (`RESEND_API_KEY`, `RESEND_FROM_EMAIL`); `CARE_MAIL_CAPTURE_FILE` writes them to a file in tests and never works on Vercel.
 
 ### Service Layer

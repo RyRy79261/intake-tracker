@@ -76,6 +76,17 @@ and `/api/shared/*` (doctor).
   subject and a note (`patient_name`, `email_subject` and `note` in
   `share_grants`, encrypted in the database), which
   are sent in that email as written; the form says so.
+- **Claude can manage it** through the MCP connector (`src/lib/mcp/care.ts`),
+  with a scope of its own, `intake-tracker:care`: a connection approved before
+  that is refused until the owner approves it again. The tools call the same
+  code as the Care window. Showing the journal to a doctor also needs the
+  journal scope. A new code and the link go back to Claude, so they are in that
+  chat. The audit row keeps no name, address, note, code or link. What the
+  server cannot check is whether the address Claude found is the right one: a
+  hostile email could suggest another. The tools tell Claude to show the
+  address, metrics and dates and wait for a yes, and are marked as reaching
+  outside. Neither is enforced here: whether the client asks first depends on
+  its own settings, so the manual says to keep these tools on Ask.
 - **Not covered:** someone with the link, the code and the doctor's inbox, and
   screenshots or printouts made while access was on.
 
