@@ -708,8 +708,8 @@ describe("what a doctor reads", () => {
     const { link } = await add({ scope: ["journal"], dataTo: START - MIN, zone: "Europe/Berlin" });
     const cookie = await enter(link);
     between(["id", "timestamp", "timezone"], () => ctx.db.insert(schema.journalEntries).values(entry), []);
-    expect((await read(cookie)).body.rows).toEqual([]);
-    expect((await read(cookie)).body).toMatchObject({ rows: [], counts: { journal: 0 } });
+    for (let i = 0; i < 2; i++) expect((await read(cookie)).body).toMatchObject({ rows: [], counts: { journal: 0 }, dataUpTo: null });
+    expect(await ctx.db.select().from(schema.journalEntries)).toHaveLength(1);
   });
 
   it("gives nothing more when the page's own request asks for more", async () => {
