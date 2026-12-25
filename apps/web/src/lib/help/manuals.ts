@@ -539,14 +539,14 @@ export const MANUALS: Manual[] = [
         steps: [
           "Open Care and tap Add a doctor.",
           "Enter the doctor or practice, their email, and a code. Make one gives you eight digits. The end date is optional, and so are your name, a subject line and a note, which go into the email they get.",
-          "Set the period under Logs from and Logs to. Leave Logs to empty to keep new entries coming.",
+          "Set the period under Logs from and Logs to. Leave Logs to empty to keep new entries coming. A time is optional: with an end time of 12:00 they see what you logged before 12:00.",
           "Tap Filter, pick the metrics they can see, then Apply filter. The number on each is how many records it has.",
           "Tap Preview as doctor to see exactly what they get.",
-          "Tap Give access. They get an email straight away with your subject, your note and their link. Give them the code yourself, in person or by phone: it is not in the email.",
+          "Tap Give access. They get an email straight away with your subject, your note, their link and the code. For an inbox that others read too, turn off Put the code in the email and give them the code yourself.",
         ],
         bullets: [
           "If the email did not arrive, or you changed the note, open Link and code and tap Send the email again.",
-          "They are emailed again by themselves only when you change their address or give ended access again.",
+          "They are emailed again by themselves only when you change their address, set a new code or give ended access again.",
         ],
         callout: {
           tone: "privacy",
@@ -558,7 +558,7 @@ export const MANUALS: Manual[] = [
         body: "If Claude is connected to this app, you can ask it to do all of this for you. For example: find my cardiologist's address in my email, give them my blood pressure and journal from 12 January, and write a short note. Claude should show you the address, the metrics, the dates and the note before it gives access.",
         bullets: [
           "Connected before this was added? Disconnect the app in Claude's settings, connect it again and approve doctor access.",
-          "The doctor is emailed as soon as Claude gives access. Claude shows you the code: give it to them by phone or in person, not by email.",
+          "The doctor is emailed as soon as Claude gives access. The code is in the email. For a shared inbox, tell Claude to leave it out, and give it to them yourself.",
           "In Claude, keep the tools that add or change a doctor on Ask, so nothing is shared without your tap.",
         ],
       },

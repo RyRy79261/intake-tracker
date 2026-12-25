@@ -19,7 +19,7 @@ import { atomically } from "@/lib/server/atomic";
 import { decryptField, encryptField, FieldDecryptError } from "@/lib/server/field-vault";
 import { accessStatus, logEvent, type Grant } from "@/lib/server/care/access";
 import { accountName } from "@/lib/server/care/own-name";
-import { codeHmac, hashToken, newToken, sameEmail } from "@/lib/server/care/secrets";
+import { codeHmac, hashToken, newToken, sameEmail, sameSecret } from "@/lib/server/care/secrets";
 
 export const MAX_DOCTORS = 50;
 
@@ -119,6 +119,7 @@ export async function listDoctors(userId: string, now = Date.now()): Promise<Doc
     dataFrom: g.dataFrom,
     dataTo: g.dataTo,
     expiresAt: g.expiresAt,
+    zone: g.zone,
     status: accessStatus(g, now),
     triesLeft: Math.max(0, MAX_TRIES - g.failedTries),
     lastSignIn: lastSignIn === null ? null : Number(lastSignIn),
@@ -165,6 +166,7 @@ export async function addDoctor(userId: string, input: NewDoctor, now = Date.now
       dataFrom: input.dataFrom,
       dataTo: input.dataTo,
       expiresAt: input.expiresAt,
+      zone: input.zone,
       ...stamps,
     }),
     tx.insert(shareLog).values({ grantId: id, at: now, event: "created" }),
@@ -182,10 +184,10 @@ export async function addDoctor(userId: string, input: NewDoctor, now = Date.now
  * and unused emailed links. Giving revoked access again always takes a new
  * code and makes a new link, because the old ones may be why it was revoked.
  *
- * `starts`: this change gives access to someone who had none, so they need the
- * email with the link (invite.ts).
+ * `mail`: this change needs the email with the link (invite.ts), because it
+ * gives access to someone who had none, or has a new code to be emailed.
  */
-export async function editDoctor(userId: string, id: string, input: PatchDoctor, now = Date.now()): Promise<{ starts: boolean }> {
+export async function editDoctor(userId: string, id: string, input: PatchDoctor, now = Date.now()): Promise<{ mail: boolean }> {
   const { grant, contact } = await findAccess(userId, id);
   checkEnd(input.expiresAt === undefined ? grant.expiresAt : input.expiresAt, now);
   checkCode(input.code);
@@ -194,10 +196,10 @@ export async function editDoctor(userId: string, id: string, input: PatchDoctor,
   const newEmail = input.email !== undefined && !sameEmail(readable(() => contactEmail(contact), ""), input.email);
   const newCode = input.code !== undefined;
   const stillLocked = grant.lockedAt !== null && !newCode;
-  const starts = !stillLocked && (newEmail || wasRevoked || accessStatus(grant, now) === "ended");
+  const mail = !stillLocked && ((newCode && input.emailCode === true) || newEmail || wasRevoked || accessStatus(grant, now) === "ended");
   // An access saved without a name gets one before it is emailed. Any other
   // change stays possible without: taking a metric away must not wait for it.
-  const patientName = input.patientName || !starts ? input.patientName : await patientNameOr(userId, input.patientName ?? ownWords(grant).patientName);
+  const patientName = input.patientName || !mail ? input.patientName : await patientNameOr(userId, input.patientName ?? ownWords(grant).patientName);
   const event: LogEvent = wasRevoked ? "created" : newCode ? "new_code" : "changed";
 
   await atomically((tx) => [
@@ -217,6 +219,7 @@ export async function editDoctor(userId: string, id: string, input: PatchDoctor,
         dataFrom: input.dataFrom,
         dataTo: input.dataTo,
         expiresAt: input.expiresAt,
+        zone: input.zone,
         updatedAt: now,
         ...ownWordColumns(userId, id, { ...input, patientName }),
         ...(input.code !== undefined && { codeHmac: codeHmac(input.code, id), failedTries: 0, lockedAt: null }),
@@ -226,8 +229,11 @@ export async function editDoctor(userId: string, id: string, input: PatchDoctor,
       .where(and(eq(shareGrants.id, id), eq(shareGrants.userId, userId))),
     tx.insert(shareLog).values({ grantId: id, at: now, event }),
   ]);
-  return { starts };
+  return { mail };
 }
+
+/** Whether this is the code that is set now. For the owner only: it is not counted as a try. */
+export const isCodeOf = (grant: Pick<Grant, "id" | "codeHmac">, code: string): boolean => sameSecret(codeHmac(code, grant.id), grant.codeHmac);
 
 /** Ends the access at once: the doctor's next request is refused. */
 export async function revokeDoctor(userId: string, id: string, now = Date.now()): Promise<void> {

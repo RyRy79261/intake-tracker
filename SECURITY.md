@@ -78,9 +78,13 @@ and `/api/shared/*` (doctor).
     to a new address, and when the owner sends it again (one a minute, ten a
     day): the owner's name, subject and note as written (`patient_name`,
     `email_subject` and `note` in `share_grants`, encrypted in the database)
-    and the link. **Never the code**, which the owner gives another way.
-    Whoever reads the doctor's inbox therefore has the link and the address but
-    still needs the code, with its ten tries.
+    and the link. It also has the code, unless the owner turns that off for an
+    inbox others read too. What protects the record is then the inbox: whoever
+    reads it can sign in, and a link or code that got out without it is of no
+    use, because the one-time link only ever goes to that address. With the
+    code left out, someone in the inbox still needs it, with its ten tries.
+    The code is kept only as a hash, so it can be emailed only by the request
+    that sets it, or when the owner gives it again (`isCodeOf`).
   - *The sign-in email*: the one-time link and the owner's name.
 - **Claude can manage it** through the MCP connector (`src/lib/mcp/care.ts`),
   with a scope of its own, `intake-tracker:care`: a connection approved before

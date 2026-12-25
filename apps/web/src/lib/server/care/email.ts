@@ -9,7 +9,7 @@
  */
 import "server-only";
 import { appendFile } from "node:fs/promises";
-import { SESSION_HOURS, standardSubject } from "@/lib/care/contract";
+import { SESSION_HOURS, showCode, standardSubject } from "@/lib/care/contract";
 import { renderEmail, type EmailWords } from "@/lib/server/care/email-layout";
 
 const RESEND_URL = "https://api.resend.com/emails";
@@ -49,6 +49,7 @@ const compose = (subject: string, words: Omit<EmailWords, "otherwise">): Email =
     `${words.title}.`,
     words.intro,
     ...(words.note ? [`${words.note.label}:\n${words.note.text}`] : []),
+    ...(words.code ? [`Your code: ${words.code}`] : []),
     `${words.button.text}:\n${words.button.url}`,
     words.facts.map(([name, value]) => `${name}: ${value}`).join("\n"),
     ...words.sections.map((s) => `${s.title}\n${s.text}`),
@@ -62,7 +63,9 @@ export interface InviteEmail {
   to: string;
   /** The link to keep: it asks for the email address and the code. */
   url: string;
-  /** The last day it works, written out, or "". */
+  /** The code, when the owner wants it in this email, or "". */
+  code: string;
+  /** Until when it works, written out, or "". */
   ends: string;
   /** The owner's name and their own words, or "". */
   patientName: string;
@@ -70,20 +73,21 @@ export interface InviteEmail {
   note: string;
 }
 
-/** Sent when access is given: who shares, why, and how to get in. The code is never in it. */
-export function buildInviteEmail({ url, ends, patientName, emailSubject, note }: Omit<InviteEmail, "to">): Email {
+/** Sent when access is given: who shares, why, and how to get in. */
+export function buildInviteEmail({ url, code, ends, patientName, emailSubject, note }: Omit<InviteEmail, "to">): Email {
   const who = patientName || "the person sharing this record";
   return compose(emailSubject || standardSubject(patientName), {
     preview: "Who is sharing it, why, and how to open it.",
     title: patientName ? `${patientName} is sharing their health record with you` : "Someone is sharing their health record with you",
     intro: NO_ACCOUNT,
     note: note ? { label: `A note from ${who}`, text: note } : undefined,
+    code: code ? showCode(code) : undefined,
     button: { text: "Go to the record", url },
     facts: [
       ...patient(patientName),
-      ["Your code", `You get it from ${who} separately, by phone or in person. It is not in this email.`],
+      ...(code ? [] : [["Your code", `You get it from ${who} separately, by phone or in person. It is not in this email.`] as const]),
       ["Signing in", `Enter this email address and the code. You then get a second email that opens the record for ${SESSION_HOURS} hours, as often as you need.`],
-      ...(ends ? [["Last day", ends] as const] : []),
+      ...(ends ? [["Works until", ends] as const] : []),
     ],
     sections: [EKG, about(who)],
     footer: `You get this email because ${who} entered this address to share their record. If you do not know them, ignore it. Replies are not read.`,

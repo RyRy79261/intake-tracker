@@ -1496,6 +1496,8 @@ export const shareGrants = pgTable(
     dataTo: bigint("data_to", { mode: "number" }),
     /** Null: until revoked. */
     expiresAt: bigint("expires_at", { mode: "number" }),
+    /** The IANA zone these three were set in, to show them as they were given. Null: set as whole days, before times were possible. */
+    zone: text("zone"),
     revokedAt: bigint("revoked_at", { mode: "number" }),
     /**
      * Emailed links and sessions count only while their round is this one. A

@@ -6,7 +6,7 @@ import { z } from "zod";
 import { METRIC_KEYS, inOrder, type MetricCounts, type MetricKey } from "@/lib/care/metrics";
 
 export const MAX_TRIES = 10;
-export const CODE_MIN = 6;
+export const CODE_DIGITS = 8;
 export const NOTE_MAX = 600;
 export const SUBJECT_MAX = 120;
 export const NAME_MAX = 120;
@@ -21,12 +21,15 @@ export const SESSION_HOURS = 3;
 export const normalCode = (code: string): string =>
   code.normalize("NFKC").replace(/[\s\-\u2010-\u2015]/g, "").toLowerCase();
 
-const isCode = (code: string) => /^[\p{L}\p{N}]{6,64}$/u.test(normalCode(code));
+const isCode = (code: string) => /^\d{8}$/.test(normalCode(code));
+/** "4827-1950": as it is shown, emailed and typed. */
+export const showCode = (code: string): string => normalCode(code).replace(/^(\d{4})(\d{4})$/, "$1-$2");
 
-export const WEAK_CODE = "This code is too easy to guess. Avoid one repeated character, a repeated pattern and runs like 12345678 or abc123.";
+
+export const WEAK_CODE = "This code is too easy to guess. Avoid one repeated character, a repeated pattern and runs like 12345678.";
 /**
- * One or two characters, a short part repeated (482482), or a run (12345678,
- * 9876, 112233, abc123): what someone guesses in the first ten tries.
+ * One or two digits, a short part repeated (48274827), or a run (12345678,
+ * 11223344, 12345679): what someone guesses in the first ten tries.
  */
 export function isWeakCode(code: string): boolean {
   const chars = [...normalCode(code)];
@@ -38,6 +41,7 @@ export function isWeakCode(code: string): boolean {
 }
 export const normalEmail = (email: string): string => email.trim().toLowerCase();
 
+/** A new code. Signing in checks no format: a wrong code is only wrong. */
 export const CodeSchema = z.string().max(100).refine(isCode);
 const EmailSchema = z.string().trim().max(254).pipe(z.email());
 const instant = z.number().int().min(0).max(8.64e15);
@@ -47,11 +51,21 @@ const ScopeSchema = z
   .max(METRIC_KEYS.length)
   .transform((keys) => inOrder(keys));
 
+const isZone = (zone: string): boolean => {
+  try {
+    new Intl.DateTimeFormat("en", { timeZone: zone });
+    return true;
+  } catch {
+    return false;
+  }
+};
 const periodFields = {
   /** 0 = from the start. */
   dataFrom: instant,
   /** Exclusive. Null = up to now. */
   dataTo: instant.nullable(),
+  /** The IANA zone the limits were set in, to write them back as they were given. None: whole days. */
+  zone: z.string().max(64).refine(isZone).nullish(),
 };
 const endsAfterStart = (p: { dataFrom: number; dataTo: number | null }) => p.dataTo === null || p.dataTo > p.dataFrom;
 
@@ -76,6 +90,8 @@ const doctorFields = {
     .transform((s) => s.replace(/\r\n?/g, "\n").trim())
     .pipe(z.string().max(NOTE_MAX))
     .optional(),
+  /** Put the code sent with this request in the email to the doctor. Not saved. */
+  emailCode: z.boolean().optional(),
 };
 
 export const NewDoctorSchema = z.object({ ...doctorFields, code: CodeSchema }).refine(endsAfterStart);
@@ -83,6 +99,8 @@ export const NewDoctorSchema = z.object({ ...doctorFields, code: CodeSchema }).r
 export const EditDoctorSchema = z.object({ ...doctorFields, code: CodeSchema.optional() }).refine(endsAfterStart);
 /** An edit of only some fields. The caller checks that the period does not end before it starts. */
 export const PatchDoctorSchema = z.object({ ...doctorFields, code: CodeSchema }).partial();
+/** Sending the email again. The code goes in only if the owner still has it: we keep no readable copy. */
+export const InviteSchema = z.object({ code: CodeSchema.optional() });
 export const PeriodSchema = z.object(periodFields).refine(endsAfterStart);
 export const PreviewSchema = z
   .object({ ...periodFields, scope: ScopeSchema, before: instant.nullish() })

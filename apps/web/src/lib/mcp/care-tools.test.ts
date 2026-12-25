@@ -85,6 +85,7 @@ describe("doctor access tools", () => {
       expect(tool.annotations).toMatchObject({ readOnlyHint: false, openWorldHint: true });
       expect(tool.description).toMatch(/wait for their yes/);
       expect(tool.description).toMatch(/never put it in an email or message to the doctor/);
+      expect(tool.description).toMatch(/shared practice address, ask the user/);
     }
   });
 
@@ -106,6 +107,17 @@ describe("doctor access tools", () => {
     expect((await reader.callTool({ name: "list_doctors", arguments: {} })).isError).toBeFalsy();
   });
 
+  it("puts the code in the email unless told not to", async () => {
+    for (const [args, emailCode] of [[{}, true], [{ email_code: true }, true], [{ email_code: false }, false]] as const) {
+      await client.callTool({ name: "add_doctor", arguments: { ...DOCTOR, ...args } });
+      expect(care.add.mock.lastCall![1]).toMatchObject({ emailCode });
+      await client.callTool({ name: "update_doctor", arguments: { doctor_id: ID, make_new_code: true, ...args } });
+      expect(care.update.mock.lastCall![2]).toMatchObject({ emailCode });
+    }
+    await client.callTool({ name: "email_doctor", arguments: { doctor_id: ID, code: "4827 1950" } });
+    expect(care.invite.mock.lastCall!.slice(1)).toEqual([ID, "4827 1950"]);
+  });
+
   it("says whether the connection may read the journal", async () => {
     await client.callTool({ name: "add_doctor", arguments: DOCTOR });
     expect(care.add.mock.calls[0]![0]).toMatchObject({ userId: "user-1", journal: true });
@@ -117,15 +129,17 @@ describe("doctor access tools", () => {
   it.each([
     ["add_doctor", { ...DOCTOR, logs_from: undefined }, /logs_from/],
     ["add_doctor", { ...DOCTOR, logs_from: "12/01/2027" }, /YYYY-MM-DD/],
+    ["add_doctor", { ...DOCTOR, logs_from: "2027-01-12T24:00" }, /YYYY-MM-DDTHH:MM/],
+    ["add_doctor", { ...DOCTOR, logs_to: "2027-02-30T12:00" }, /does not exist/],
     ["add_doctor", { ...DOCTOR, logs_from: "2027-02-30" }, /does not exist/],
     ["add_doctor", { ...DOCTOR, email: "adler" }, /email/i],
     ["add_doctor", { ...DOCTOR, metrics: [] }, /metrics/],
     ["add_doctor", { ...DOCTOR, metrics: ["ecg"] }, /metrics/],
-    ["add_doctor", { ...DOCTOR, code: "12 34" }, /6 to 64/],
+    ["add_doctor", { ...DOCTOR, code: "12 34" }, /8 digits/],
     ["add_doctor", { ...DOCTOR, note: "x".repeat(601) }, /note/],
     ["revoke_doctor", { doctor_id: "adler@example.com" }, /list_doctors/],
     ["update_doctor", { doctor_id: ID }, /at least one thing/],
-    ["update_doctor", { doctor_id: ID, make_new_code: false }, /at least one thing/],
+    ["update_doctor", { doctor_id: ID, make_new_code: false, email_code: true }, /at least one thing/],
     ["preview_doctor_access", {}, /either doctor_id or metrics/],
     ["preview_doctor_access", { doctor_id: ID, metrics: ["bp"] }, /either doctor_id or metrics/],
     ["preview_doctor_access", { doctor_id: ID, logs_from: "2027-01-12" }, /saved days/],
@@ -146,10 +160,10 @@ describe("doctor access tools", () => {
   });
 
   it("keeps names, addresses, codes and the note out of the audit log", async () => {
-    const secret = { name: "SECRET-1", email: "secret-2@example.com", code: "SECRET3", patient_name: "SECRET-4", email_subject: "SECRET-5", note: "SECRET-6" };
+    const secret = { name: "SECRET-1", email: "secret-2@example.com", code: "7025-3386", patient_name: "SECRET-4", email_subject: "SECRET-5", note: "SECRET-6" };
     await client.callTool({ name: "add_doctor", arguments: { ...DOCTOR, ...secret } });
     await client.callTool({ name: "update_doctor", arguments: { doctor_id: ID, ...secret } });
-    expect(JSON.stringify(writeMcpAudit.mock.calls)).not.toMatch(/secret/i);
+    expect(JSON.stringify(writeMcpAudit.mock.calls)).not.toMatch(/secret|7025/i);
     expect(writeMcpAudit.mock.calls[0]![0]).toMatchObject({ argsForAudit: { metrics: ["bp", "journal"], logs_from: "2027-01-12" } });
     expect(writeMcpAudit.mock.calls[1]![0]).toMatchObject({ argsForAudit: { doctor_id: ID } });
   });

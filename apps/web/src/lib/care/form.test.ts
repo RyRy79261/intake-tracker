@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { Doctor } from "@/lib/care/contract";
 import { isWeakCode, NewDoctorSchema } from "@/lib/care/contract";
-import { BLANK, checkForm, formFor, formPeriod, makeCode, type DoctorForm } from "@/lib/care/form";
+import { BLANK, checkForm, formFor, formPeriod, makeCode, zoneOf, type DoctorForm } from "@/lib/care/form";
 import { periodText } from "@/lib/care/period";
 
 const BERLIN = "Europe/Berlin";
@@ -27,14 +27,15 @@ describe("the form", () => {
   it("turns days into the first moment and the moment after the last day", () => {
     expect(request(form({ ends: "2027-01-14" }))).toEqual({
       name: "Dr A", email: "a@example.com", code: "4827 1950", scope: ["bp"],
-      dataFrom: Date.UTC(2027, 0, 11, 23), dataTo: Date.UTC(2027, 0, 13, 23), expiresAt: Date.UTC(2027, 0, 14, 23), patientName: "Sam", emailSubject: "", note: "",
+      dataFrom: Date.UTC(2027, 0, 11, 23), dataTo: Date.UTC(2027, 0, 13, 23), expiresAt: Date.UTC(2027, 0, 14, 23), patientName: "Sam", emailSubject: "", note: "", emailCode: true, zone: BERLIN,
     });
+    expect(request(form({ emailCode: false }))).toMatchObject({ emailCode: false });
     expect(request(form({ from: "", to: "" }))).toMatchObject({ dataFrom: 0, dataTo: null, expiresAt: null });
   });
 
   it("covers 23 and 25 hours on the days the clock changes", () => {
     const hours = (day: string) => {
-      const { dataFrom, dataTo } = formPeriod({ from: day, to: day }, BERLIN);
+      const { dataFrom, dataTo } = formPeriod({ from: day, fromTime: "", to: day, toTime: "" }, BERLIN);
       return (dataTo! - dataFrom) / 3_600_000;
     };
     expect(hours("2027-03-28")).toBe(23);
@@ -45,11 +46,36 @@ describe("the form", () => {
     expect(field(form({ name: " " }))).toBe("name");
     expect(field(form({ email: "a@b" }))).toBe("email");
     expect(field(form({ patientName: " " }))).toBe("patientName");
-    for (const code of ["", "12-34 5", "abc!def", "1111 1111"]) expect(field(form({ code })), code).toBe("code");
+    for (const code of ["", "12-34 5", "river 22", "1111 1111"]) expect(field(form({ code })), code).toBe("code");
     expect(field(form({ ends: "2027-01-13" }))).toBe("ends");
     expect(field(form({ to: "2027-01-11" }))).toBe("to");
     expect(field(form({ scope: [] }))).toBe("scope");
     expect(NewDoctorSchema.safeParse(request(form())).success).toBe(true);
+  });
+});
+
+describe("times", () => {
+  it("start, end and stop the access at a time of the day", () => {
+    expect(request(form({ fromTime: "08:00", toTime: "12:00", ends: "2027-01-14", endsTime: "18:30" }))).toMatchObject({
+      dataFrom: Date.UTC(2027, 0, 12, 7), dataTo: Date.UTC(2027, 0, 13, 11), expiresAt: Date.UTC(2027, 0, 14, 17, 30), zone: BERLIN,
+    });
+  });
+
+  it("need a day, exist on it, and end after they start", () => {
+    expect(field(form({ from: "", fromTime: "08:00" }))).toBe("from");
+    expect(field(form({ endsTime: "08:00" }))).toBe("ends");
+    expect(field(form({ from: "2027-03-28", fromTime: "02:30", to: "" }))).toBe("from");
+    expect(field(form({ to: "2027-01-12", fromTime: "12:00", toTime: "12:00" }))).toBe("to");
+    expect(field(form({ ends: "2027-01-14", endsTime: "10:00" }))).toBe("ends");
+    expect(formPeriod(form({ to: "2027-03-28", toTime: "02:30" }), BERLIN).dataTo).toBe(0);
+  });
+
+  it("stay as they were given when they are edited somewhere else", () => {
+    const was = doctor({ dataFrom: Date.UTC(2027, 0, 12, 7), expiresAt: Date.UTC(2027, 0, 20, 11), zone: BERLIN });
+    const f = formFor(was, "Asia/Tokyo", NOW);
+    expect(f).toMatchObject({ from: "2027-01-12", fromTime: "08:00", to: "2027-01-13", toTime: "", ends: "2027-01-20", endsTime: "12:00" });
+    expect(zoneOf(was, "Asia/Tokyo")).toBe(BERLIN);
+    expect(request({ ...f, toTime: "09:00" }, was)).toMatchObject({ dataFrom: was.dataFrom, dataTo: Date.UTC(2027, 0, 13, 8), expiresAt: was.expiresAt, zone: BERLIN });
   });
 });
 
@@ -90,7 +116,7 @@ it("writes a period the way people say it", () => {
 
 it("makes codes of eight digits, not the same one twice", () => {
   const codes = Array.from({ length: 50 }, makeCode);
-  for (const code of codes) expect(code).toMatch(/^\d{4} \d{4}$/);
+  for (const code of codes) expect(code).toMatch(/^\d{8}$/);
   expect(new Set(codes).size).toBe(50);
 });
 
@@ -106,6 +132,6 @@ it("makes another code when the digits come out easy to guess", () => {
   const give = (...digits: number[]) => random.mockImplementationOnce((bytes) => { (bytes as Uint8Array).fill(255).set(digits); return bytes; });
   give(1, 2, 3, 4, 5, 6, 7, 8);
   give(4, 8, 2, 7, 1, 9, 5, 0);
-  expect(makeCode()).toBe("4827 1950");
+  expect(makeCode()).toBe("48271950");
   random.mockRestore();
 });

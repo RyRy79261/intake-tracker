@@ -48,17 +48,20 @@ const test = base.extend<Fixtures>({
   },
 });
 
-const CODE = "4827 1950";
+const CODE = "4827-1950";
+/** As it is typed: the dash is drawn. */
+const digits = (code: string) => code.replace("-", "");
 /** The tests share one owner, so each doctor has a name of their own. */
 const nameOf = (email: string) => `Dr ${email.slice(7, 15)}`;
 
 /** Fills in the form and gives access. Returns the link. */
-async function giveAccess(page: Page, care: Locator, email: string, metrics: readonly string[] | "all"): Promise<string> {
+async function giveAccess(page: Page, care: Locator, email: string, metrics: readonly string[] | "all", emailCode = true): Promise<string> {
   await care.getByRole("button", { name: "Add a doctor" }).click();
   await care.getByLabel("Doctor or practice").fill(nameOf(email));
   await care.getByLabel("Their email").fill(email);
-  await care.getByLabel(/^Code/).fill(CODE);
+  await care.getByLabel("Code", { exact: true }).fill(digits(CODE));
   await care.getByLabel("Your name, as they know you").fill("Sam Patient");
+  if (!emailCode) await care.getByLabel("Put the code in the email").click();
   await care.getByLabel("Note (optional)").fill("Please look at Monday afternoon.");
   await care.getByLabel("Logs from").fill("2026-01-12");
   await care.getByLabel("Logs to").fill("2026-01-13");
@@ -77,7 +80,7 @@ async function giveAccess(page: Page, care: Locator, email: string, metrics: rea
 async function askForEmail(doctor: Page, link: string, email: string, code = CODE): Promise<void> {
   await doctor.goto(link);
   await doctor.getByLabel("Your email").fill(email);
-  await doctor.getByLabel("Code").fill(code);
+  await doctor.getByLabel("Code").fill(digits(code));
   await doctor.getByRole("button", { name: "Email me the link" }).click();
 }
 
@@ -124,12 +127,13 @@ test("a doctor signs in with link, email and code, and reads only what was picke
 
 test("giving access emails the subject, the name, the note and the link, and nothing from the record", async ({ page, care, doctor, email }) => {
   const link = await giveAccess(page, care, email, ["Journal"]);
-  await expect(care.getByRole("heading", { name: "Email sent. Now give them the code." })).toBeVisible();
+  await expect(care.getByRole("heading", { name: "Email sent. They have all they need." })).toBeVisible();
   const [mail, ...more] = mailsTo(email);
   expect(more).toEqual([]);
   expect(mail!.subject).toBe("Patient Sam Patient - intake data for EKG insights");
   expect(mail!.text).toContain("A note from Sam Patient:\nPlease look at Monday afternoon.");
-  expect(`${mail!.subject} ${mail!.text}`).not.toMatch(/journal|heart|4827/i);
+  expect(`${mail!.subject} ${mail!.text}`).not.toMatch(/journal|heart/i);
+  expect(mail!.text).toContain(`Your code: ${CODE}`);
   expect(`${mail!.subject} ${mail!.text}`).not.toContain(nameOf(email));
 
   // The doctor starts from that email.
@@ -142,11 +146,53 @@ test("giving access emails the subject, the name, the note and the link, and not
   await care.getByRole("button", { name: "Done" }).click();
 });
 
+test("a time of the day limits the logs and the access, and is there again on Edit", async ({ page, care, email }) => {
+  await giveAccess(page, care, email, ["Journal"]);
+  await care.getByRole("button", { name: "Done" }).click();
+  const card = cardOf(care, email);
+  await card.getByRole("button", { name: "Edit" }).click();
+  await care.getByLabel("Start time (optional)").fill("08:00");
+  await care.getByLabel("End time (optional)").fill("12:30");
+  await care.getByLabel("Access ends (optional)").fill("2099-01-20");
+  await care.getByLabel("Ends at (optional)").fill("18:00");
+  await care.getByRole("button", { name: "Save changes" }).click();
+  await expect(card).toContainText("Logs: 12 Jan 2026, 08:00 to 13 Jan 2026, 12:30. Ends 20 Jan 2099, 18:00.");
+  await card.getByRole("button", { name: "Edit" }).click();
+  await expect(care.getByLabel("End time (optional)")).toHaveValue("12:30");
+  await expect(care.getByLabel("Ends at (optional)")).toHaveValue("18:00");
+});
+
+test("the code is typed in two groups, and can be pasted with its dash", async ({ page, care, doctor, email }) => {
+  const link = await giveAccess(page, care, email, ["Weight"]);
+  await doctor.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  await doctor.goto(link);
+  await doctor.getByLabel("Your email").fill(email);
+  const code = doctor.getByLabel("Code");
+  await code.pressSequentially("48-27x1");
+  await expect(code).toHaveValue("48271");
+  await code.fill("");
+  await doctor.evaluate((text) => navigator.clipboard.writeText(text), CODE);
+  await code.press("ControlOrMeta+v");
+  await expect(code).toHaveValue(digits(CODE));
+  await doctor.getByRole("button", { name: "Email me the link" }).click();
+  await expect(doctor.getByRole("heading", { name: "Check your email" })).toBeVisible();
+});
+
+test("the code can be left out of the email, for a shared inbox", async ({ page, care, email }) => {
+  await care.getByRole("button", { name: "Add a doctor" }).click();
+  await care.getByLabel("Put the code in the email").click();
+  await expect(care.getByText("Give them the code yourself, in person or by phone.")).toBeVisible();
+  await care.getByRole("button", { name: "Cancel" }).click();
+  await giveAccess(page, care, email, ["Weight"], false);
+  await expect(care.getByRole("heading", { name: "Email sent. Now give them the code." })).toBeVisible();
+  expect(mailsTo(email)[0]!.text).not.toContain(CODE);
+});
+
 test("the form turns away a code that is easy to guess and a missing name", async ({ care }) => {
   await care.getByRole("button", { name: "Add a doctor" }).click();
   await care.getByLabel("Doctor or practice").fill("Dr Code");
   await care.getByLabel("Their email").fill("code@example.com");
-  await care.getByLabel(/^Code/).fill("1234 5678");
+  await care.getByLabel("Code", { exact: true }).fill("12345678");
   await care.getByRole("button", { name: "Give access" }).click();
   await expect(care.getByText("This code is too easy to guess.")).toBeVisible();
   await care.getByRole("button", { name: "Make one" }).click();
@@ -169,12 +215,13 @@ test("an end date that passes clears the record from a page that is being read",
 
 test("a wrong code is counted and the tenth locks it until there is a new one", async ({ page, care, doctor, email }) => {
   const link = await giveAccess(page, care, email, ["Weight"]);
-  await askForEmail(doctor, link, email, "0000 0000");
+  await askForEmail(doctor, link, email, "0000-0000");
   await expect(doctor.getByRole("alert").first()).toHaveText("That email and code don't match. 9 tries left.");
+  await expect(doctor.getByLabel("Code")).toHaveValue("");
   // The rest go straight to the server: the form does the same ten times.
   for (let i = 0; i < 9; i++)
     await doctor.request.post("/api/shared/sign-in", { data: { link: link.split("#")[1], email, code: `wrong${i}` } });
-  await doctor.getByLabel("Code").fill(CODE);
+  await doctor.getByLabel("Code").fill(digits(CODE));
   await doctor.getByRole("button", { name: "Email me the link" }).click();
   await expect(doctor.getByText("Locked after too many tries. Ask the patient for a new code.")).toBeVisible();
   // Only the one that gave them the link.
@@ -184,10 +231,10 @@ test("a wrong code is counted and the tenth locks it until there is a new one", 
   await page.reload();
   await expect(cardOf(care, email).getByText("Locked", { exact: true })).toBeVisible();
   await cardOf(care, email).getByRole("button", { name: "Set a new code" }).click();
-  await care.getByLabel(/^New code/).fill("river 22");
+  await care.getByLabel(/^New code/).fill("22047719");
   await care.getByRole("button", { name: "Save changes" }).click();
-  await expect(care.getByTestId("care-code")).toHaveText("river 22");
-  await doctor.getByLabel("Code").fill("RIVER-22");
+  await expect(care.getByTestId("care-code")).toHaveText("2204-7719");
+  await doctor.getByLabel("Code").fill("22047719");
   await doctor.getByRole("button", { name: "Email me the link" }).click();
   await expect(doctor.getByRole("heading", { name: "Check your email" })).toBeVisible();
 });

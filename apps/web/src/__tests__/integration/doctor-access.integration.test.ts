@@ -64,7 +64,7 @@ const routes = {
   signOut: () => import("@/app/api/shared/sign-out/route"),
 };
 
-const CODE = "4827 1950";
+const CODE = "4827-1950";
 const EMAIL = "doctor@example.com";
 const input = (over: object = {}) => ({
   name: "Dr M. Adler",
@@ -77,7 +77,7 @@ const input = (over: object = {}) => ({
   expiresAt: null,
   ...over,
 });
-type Edit = Partial<Omit<ReturnType<typeof input>, "dataTo" | "expiresAt">> & { emailSubject?: string; note?: string; dataTo?: number | null; expiresAt?: number | null };
+type Edit = Partial<Omit<ReturnType<typeof input>, "dataTo" | "expiresAt">> & { emailCode?: boolean; emailSubject?: string; note?: string; dataTo?: number | null; expiresAt?: number | null };
 
 async function add(over: object = {}): Promise<{ id: string; link: string }> {
   const res = await (await routes.doctors()).POST(request("/api/care/doctors", "POST", input(over)), none);
@@ -262,7 +262,7 @@ describe("signing in", () => {
   });
 
   describe("the email that gives the doctor their link", () => {
-    const invite = async (id: string) => (await routes.invite()).POST(request("/x", "POST"), withId(id));
+    const invite = async (id: string, code?: string) => (await routes.invite()).POST(request("/x", "POST", { code }), withId(id));
     const since = (n: number) => mails().slice(n);
     const count = () => (existsSync(MAIL) ? mails().length : 0);
     const emailed = async (res: Response) => ((await res.json()) as { emailed: boolean | null }).emailed;
@@ -285,11 +285,36 @@ describe("signing in", () => {
       expect(await signIn(link)).toEqual({ status: "sent" });
     });
 
+    it("has the code when the owner asks for that, and never one that is not theirs", async () => {
+      const last = () => mails().at(-1)!;
+      const { id } = await add({ emailCode: true });
+      expect(last().text).toContain(`Your code: ${CODE}`);
+      tick(MIN);
+      await invite(id, "48271950");
+      expect(last().text).toContain(`Your code: ${CODE}`);
+      tick(MIN);
+      const before = count();
+      expect((await invite(id, "2204-7719")).status).toBe(400);
+      expect(since(before)).toEqual([]);
+      expect((await list())[0]!.triesLeft).toBe(10);
+      await invite(id);
+      expect(last().text).toContain("It is not in this email.");
+
+      // A new code is emailed, and an address changed without one gets no code.
+      expect(await emailed(await edit(id, { code: "2204-7719", emailCode: true }))).toBe(true);
+      expect(last().text).toContain("Your code: 2204-7719");
+      expect(await emailed(await edit(id, { note: "Words", emailCode: true }))).toBeNull();
+      expect(await emailed(await edit(id, { email: "new@example.com", emailCode: true }))).toBe(true);
+      expect(last().text).toContain("It is not in this email.");
+      const [row] = await ctx.db.select().from(schema.shareGrants).where(eq(schema.shareGrants.id, id));
+      expect(JSON.stringify(row)).not.toMatch(/2204/);
+    });
+
     it("goes out again only when someone gets access they did not have", async () => {
       const { id } = await add({ expiresAt: START + HOUR });
       const before = count();
       expect(await emailed(await edit(id, { note: "New words", expiresAt: START + 2 * HOUR }))).toBeNull();
-      expect(await emailed(await edit(id, { code: "river 22", expiresAt: START + 2 * HOUR }))).toBeNull();
+      expect(await emailed(await edit(id, { code: "2204-7719", expiresAt: START + 2 * HOUR }))).toBeNull();
       expect(since(before)).toEqual([]);
       expect(await emailed(await edit(id, { email: "new@example.com", expiresAt: START + 2 * HOUR }))).toBe(true);
       expect(since(before).map((m) => m.to)).toEqual(["new@example.com"]);
@@ -297,7 +322,7 @@ describe("signing in", () => {
       expect(await emailed(await edit(id, { email: "new@example.com", expiresAt: null }))).toBe(true);
       await revoke(id);
       expect((await invite(id)).status).toBe(409);
-      expect(await emailed(await edit(id, { email: "new@example.com", code: "river 33" }))).toBe(true);
+      expect(await emailed(await edit(id, { email: "new@example.com", code: "6418-2973" }))).toBe(true);
       expect(since(before)).toHaveLength(3);
       expect(since(before)[2]!.url).toBe(`https://app.test/shared#${await linkOf(id)}`);
       expect(since(before)[2]!.url).not.toBe(since(before)[1]!.url);
@@ -351,9 +376,9 @@ describe("signing in", () => {
     tick(30 * 24 * HOUR);
     expect(await signIn(link)).toEqual({ status: "locked" });
     expect((await list())[0]!.status).toBe("locked");
-    expect((await edit(id, { code: "river 22" })).status).toBe(200);
+    expect((await edit(id, { code: "2204-7719" })).status).toBe(200);
     expect(await signIn(link)).toEqual({ status: "wrong", triesLeft: 9 });
-    expect(await signIn(link, "RIVER22")).toEqual({ status: "sent" });
+    expect(await signIn(link, "2204 7719")).toEqual({ status: "sent" });
   });
 
   it("gives no more than ten tries to many requests at once", async () => {
@@ -421,10 +446,10 @@ describe("the emailed link", () => {
     expect((await open(first)).status).toBe("used");
     await signIn(link);
     tick(1000);
-    await edit(id, { code: "another1" });
+    await edit(id, { code: "7025-3386" });
     expect((await open(lastToken())).status).toBe("used");
     tick(1000);
-    await signIn(link, "another1");
+    await signIn(link, "7025-3386");
     await revoke(id);
     expect((await open(lastToken())).status).toBe("ended");
   });
@@ -446,7 +471,7 @@ describe("a session", () => {
     const cases: [string, (id: string, link: string) => Promise<unknown>][] = [
       ["ended", (id) => revoke(id)],
       ["ended", async (id) => { await edit(id, { expiresAt: Date.now() + MIN }); tick(MIN); }],
-      ["signed_out", (id) => edit(id, { code: "brandnew1" })],
+      ["signed_out", (id) => edit(id, { code: "5309-1174" })],
       ["signed_out", (id) => edit(id, { email: "colleague@example.com" })],
       ["signed_out", async (_id, link) => { for (let i = 0; i < 10; i++) await signIn(link, "nope00"); }],
     ];
@@ -510,12 +535,12 @@ describe("a session", () => {
   it("does not outlive a new code that is set while a sign-in is running, whatever the clocks say", async () => {
     const { requestSignIn, openLink } = await import("@/lib/server/care/sign-in");
     const { id, link } = await add();
-    await edit(id, { code: "brandnew1" });
+    await edit(id, { code: "5309-1174" });
     // The code is right again, but this request read the access before the next change.
     const later = Date.now() + 5000;
-    expect(await requestSignIn({ link, email: EMAIL, code: "brandnew1" }, "https://app.test", later)).toEqual({ status: "sent" });
+    expect(await requestSignIn({ link, email: EMAIL, code: "5309-1174" }, "https://app.test", later)).toEqual({ status: "sent" });
     const token = lastToken();
-    await edit(id, { code: "brandnew2" });
+    await edit(id, { code: "8146-2057" });
     expect((await openLink(token, later + 1)).answer).toEqual({ status: "used" });
   });
 
@@ -705,14 +730,14 @@ describe("the owner's side", () => {
 
   it("turns away an end date that has passed, an empty filter, a short code and a period that ends first", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
-    for (const over of [{ expiresAt: START }, { scope: [] }, { scope: ["notes"] }, { code: "a-b-c-1" }, { code: "1111 1111" }, { code: "12345678" }, { patientName: " " }, { email: "x" }, { dataTo: 5, dataFrom: 5 }]) {
+    for (const over of [{ expiresAt: START }, { scope: [] }, { scope: ["notes"] }, { code: "a-b-c-1" }, { code: "1111-1111" }, { code: "12345678" }, { patientName: " " }, { email: "x" }, { dataTo: 5, dataFrom: 5 }]) {
       const res = await (await routes.doctors()).POST(request("/x", "POST", input(over)), none);
       expect(res.status, JSON.stringify(over)).toBe(400);
     }
     expect(await list()).toEqual([]);
 
     const { id, link } = await add();
-    const weak = await edit(id, { code: "abc123" });
+    const weak = await edit(id, { code: "11223344" });
     expect(weak.status).toBe(400);
     expect(((await weak.json()) as { error: string }).error).toContain("too easy to guess");
     // The old code still works.

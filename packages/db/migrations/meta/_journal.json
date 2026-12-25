@@ -253,6 +253,13 @@
       "when": 1798184354304,
       "tag": "0035_dizzy_titanium_man",
       "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "7",
+      "when": 1798185550277,
+      "tag": "0036_overjoyed_beast",
+      "breakpoints": true
     }
   ]
 }

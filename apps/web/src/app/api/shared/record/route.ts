@@ -9,8 +9,8 @@ export const maxDuration = 30;
 export const GET = withShareSession(async ({ request, session, token }) => {
   const asked = request.nextUrl.searchParams.get("before");
   const before = asked && /^\d{1,16}$/.test(asked) ? Number(asked) : null;
-  const { ownerId, scope, dataFrom, dataTo, sessionEndsAt } = session;
-  const timeline = await readTimeline(ownerId, { dataFrom, dataTo }, scope, { before });
+  const { ownerId, scope, dataFrom, dataTo, zone, sessionEndsAt } = session;
+  const timeline = await readTimeline(ownerId, { dataFrom, dataTo, zone }, scope, { before });
   await noteView(token);
-  return answer({ ...timeline, sessionId: session.id, scope, dataFrom, dataTo, sessionEndsAt } satisfies SharedRecord);
+  return answer({ ...timeline, sessionId: session.id, scope, dataFrom, dataTo, zone, sessionEndsAt } satisfies SharedRecord);
 });

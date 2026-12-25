@@ -15,6 +15,8 @@ export interface EmailWords {
   intro: string;
   /** Someone's own words. Line breaks are kept. */
   note?: { label: string; text: string } | undefined;
+  /** A code to type, large, above the button. */
+  code?: string | undefined;
   button: { text: string; url: string };
   facts: readonly (readonly [name: string, value: string])[];
   /** Above the address written out, for when the button does not work. */
@@ -51,11 +53,15 @@ const quote = (note: { label: string; text: string }): string =>
   `<td bgcolor="${CHROME}" style="background:${CHROME};padding:16px 18px;word-break:break-word">${label(note.label)}` +
   `<p style="margin:0;${font(16, INK)}">${esc(note.text).replaceAll("\n", "<br>")}</p></td></tr></table>`;
 
+const codeBox = (code: string): string =>
+  `<table ${TABLE} width="100%" style="margin:0 0 24px"><tr><td style="border:1px solid ${LINE};padding:14px 18px">${label("Your code")}` +
+  `<p style="margin:0;font-family:${MONO};font-size:30px;line-height:1.3;font-weight:600;letter-spacing:4px;color:${INK}">${esc(code)}</p></td></tr></table>`;
+
 const factRow = ([name, value]: readonly [string, string]): string =>
   `<tr><td valign="top" width="120" style="width:120px;padding:10px 12px 10px 0;border-top:1px solid ${LINE};${font(14, MUTED)}">${esc(name)}</td>` +
   `<td valign="top" style="padding:10px 0;border-top:1px solid ${LINE};${font(14, SOFT)}">${esc(value)}</td></tr>`;
 
-export function renderEmail({ preview, title, intro, note, button, facts, otherwise, sections, footer }: EmailWords): string {
+export function renderEmail({ preview, title, intro, note, code, button, facts, otherwise, sections, footer }: EmailWords): string {
   const url = esc(button.url);
   return [
     '<!doctype html><html lang="en"><head><meta charset="utf-8">',
@@ -74,6 +80,7 @@ export function renderEmail({ preview, title, intro, note, button, facts, otherw
     `<h1 style="margin:0 0 12px;font-family:${FONT};font-size:25px;line-height:1.25;font-weight:600;color:${INK}">${esc(title)}</h1>`,
     p(esc(intro), 16, SOFT, "0 0 24px"),
     note ? quote(note) : "",
+    code ? codeBox(code) : "",
     `<table ${TABLE} style="margin:0 0 28px"><tr>`,
     // Outlook ignores padding on a link: mso-padding-alt sizes its button from the cell.
     `<td bgcolor="${INK}" style="background:${INK};mso-padding-alt:15px 30px"><a href="${url}" style="display:inline-block;padding:15px 30px;font-family:${FONT};font-size:16px;font-weight:600;color:${BG};text-decoration:none">${esc(button.text)}</a></td>`,

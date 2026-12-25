@@ -54,7 +54,7 @@ You                         Doctor                         Server
 | Piece | Rule | Why |
 |---|---|---|
 | Your link | 256 random bits after the `#`. Same link for the whole access period | Cannot be guessed; stays out of server logs |
-| Code | You choose it (6 or more letters or digits) or let the app make 8 digits. Spaces and capitals do not matter. Stored as a keyed hash | A short code is safe only because of the secret link and the limit on wrong tries |
+| Code | 8 digits, chosen by you or made by the app, written and typed as `4827-1950`. Stored as a keyed hash | A short code is safe only because of the secret link and the limit on wrong tries |
 | Wrong tries | 10 in the life of the access, then it locks until you make a new code. Counted in Postgres | The existing limiter counts in memory and resets on Vercel cold starts, so it cannot do this job |
 | Wrong email or code | "That email and code don't match. 7 tries left." Never says which one | [OWASP](https://cheatsheetseries.owasp.org/cheatsheets/Forgot_Password_Cheat_Sheet.html) prefers an answer that gives nothing away. Here only someone holding your secret link can ask, and a silent failure would leave the doctor waiting for an email that never comes |
 | Emailed link | Works once, for 10 minutes. At most one a minute, ten a day | |
@@ -73,6 +73,8 @@ NIST's current guidance [no longer accepts email](https://pages.nist.gov/800-63-
 ## 3. What a doctor can be given
 
 Adding a doctor takes a name or practice, an email, a code and an optional end date. With no end date, access lasts until you revoke it. You then set what they can see: a period, and a filter by metric.
+
+The start and end of the period and the end of access can each have a time of day. Without one, the whole day counts. An end time is exclusive: "to 12:00" shows what was logged before 12:00. The time zone they were set in is saved with them. If the clocks go back and a time comes twice, the one that shares less counts; a time the clocks skip is refused. A journal entry marked "about" a time counts by that time. One with only a day is left out when a limit falls inside that day, because nobody knows on which side it was.
 
 **Filter** opens a modal with a grid of buttons, one per metric, in that metric's colour. Each shows how many records it has in the chosen period. Taps change a draft: **Apply filter** saves it, Cancel (or Esc) leaves the filter as it was. Select all and Clear sit under the grid, and Apply needs at least one metric. The form then lists the chosen metrics by name. The metrics are the app's own, nothing grouped or renamed by purpose, and none is picked to start with.
 
@@ -137,6 +139,7 @@ share_grants     id, user_id, contact_id, label*
                  scope text[]                  the metrics in section 3
                  data_from, data_to            data_to empty = up to now
                  expires_at                    empty = until revoked
+                 zone                          time zone of the limits; empty = whole days
                  round                         a new code, a new email or a revoke
                                                starts the next one; links and
                                                sessions of earlier rounds do not count
@@ -207,7 +210,7 @@ Letters stay in Google Drive. The app holds the title, date, sender, summary and
 
 1. **Care › Doctors › Add a doctor.** Name or practice, email, code, optional end date. Period and metrics.
 2. **Preview as doctor** if you like, then give access.
-3. **Hand over.** The doctor is emailed at once: your name, subject, note and the link. Give the code separately, in person or by phone. The link can also be copied or shown as a QR.
+3. **Hand over.** The doctor is emailed at once: your name, subject, note, the link and the code. For a shared inbox, turn the code off and give it in person or by phone. The link can also be copied or shown as a QR.
 4. **Doctor** opens the link in the email, types email and code, reads "Check your email".
 5. **Second email**, one button.
 6. **Log.** Jump to a time, filters, Lanes, print, time left, "Sign out".

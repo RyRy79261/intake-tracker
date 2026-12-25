@@ -139,8 +139,8 @@ export default function PrivacyPolicyPage() {
       <Section title="Sharing with a doctor (optional)">
         <p>
           With cloud sync on, you can give a doctor access to a period and to
-          the metrics you pick. The doctor gets an email with a link when you
-          give access. With a code from you and a second email they can read
+          the metrics you pick. The doctor gets an email with a link and, unless you
+          turn that off, a code when you give access. With those and a second email they can read
           those logs for 3 hours at a time, from our server. They see the entries as you logged them, including the
           words of your journal if you picked it, but not your notes. You can
           revoke access at any time; that cannot undo what was already read,

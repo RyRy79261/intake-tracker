@@ -146,6 +146,7 @@ export interface ShareSession {
   scope: MetricKey[];
   dataFrom: number;
   dataTo: number | null;
+  zone: string | null;
   sessionEndsAt: number;
 }
 
@@ -173,6 +174,7 @@ export async function checkSession(
       scope: g.scope.filter(isMetricKey),
       dataFrom: g.dataFrom,
       dataTo: g.dataTo,
+      zone: g.zone,
       sessionEndsAt: Math.min(s.expiresAt, g.expiresAt ?? Infinity),
     },
   };

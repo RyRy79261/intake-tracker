@@ -14,7 +14,7 @@
  */
 import { z } from "zod";
 import type { McpServer, ServerContext } from "@modelcontextprotocol/server";
-import { CODE_MIN, CodeSchema, NAME_MAX, NOTE_MAX, SESSION_HOURS, SUBJECT_MAX } from "@/lib/care/contract";
+import { CodeSchema, NAME_MAX, NOTE_MAX, SESSION_HOURS, SUBJECT_MAX } from "@/lib/care/contract";
 import { METRICS, METRIC_KEYS } from "@/lib/care/metrics";
 import * as care from "@/lib/mcp/care";
 import { JOURNAL_SCOPE } from "@/lib/mcp/scopes";
@@ -27,7 +27,7 @@ const READ = { readOnlyHint: true, openWorldHint: false } as const;
 const SHARES = { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true } as const;
 
 const HAND_OVER =
-  "The app emails the doctor itself, with the subject, the note and the link: do not send them another email. The `code` is not in it. Tell the user to give the doctor the code by phone or in person, and never put it in an email or message to the doctor. `emailed` says whether that email went out (null: this change sends none); if false, the access is saved but the doctor knows nothing yet: tell the user and try email_doctor.";
+  "The app emails the doctor itself, with the subject, the note, the link and the code: do not send them another email. If the inbox is one that others read too, such as a shared practice address, ask the user whether to set `email_code` to false; then the user gives the doctor the code by phone or in person, and you never put it in an email or message to the doctor. `code_emailed` says whether the code went out. `emailed` says whether that email went out (null: this change sends none); if false, the access is saved but the doctor knows nothing yet: tell the user and try email_doctor.";
 const REFUSAL = "A refusal comes back as `ok: false` with a `message`; tell the user.";
 
 const doctorId = z.uuid("Take the doctor_id from list_doctors").describe("The doctor_id, from list_doctors");
@@ -36,10 +36,16 @@ const isDay = (s: string): boolean => {
   const t = Date.parse(`${s}T00:00:00Z`);
   return !Number.isNaN(t) && new Date(t).toISOString().slice(0, 10) === s;
 };
-const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Give a day as YYYY-MM-DD").refine(isDay, "This day does not exist");
-const logsFrom = day.nullable().describe("First day the doctor can see, YYYY-MM-DD in the user's time zone. null: from the very first record");
-const logsTo = day.nullable().describe("Last day the doctor can see, included. null: no end, so new entries keep appearing");
-const accessEnds = day.nullable().describe("Last day the doctor can sign in. null: until the user revokes it");
+const moment = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}(T([01]\d|2[0-3]):[0-5]\d)?$/, "Give a day as YYYY-MM-DD, or with a time as YYYY-MM-DDTHH:MM")
+  .refine((s) => isDay(s.slice(0, 10)), "This day does not exist");
+const FORMAT = "YYYY-MM-DD, or YYYY-MM-DDTHH:MM for a time that day, in the user's time zone";
+const logsFrom = moment.nullable().describe(`First day the doctor can see: ${FORMAT}. null: from the very first record`);
+const logsTo = moment
+  .nullable()
+  .describe(`Last day the doctor can see, included: ${FORMAT}. With a time they see what was logged before it. A journal entry with only a day is left out if a time cuts through that day. null: no end, so new entries keep appearing`);
+const accessEnds = moment.nullable().describe(`Last day the doctor can sign in, or the moment it stops: ${FORMAT}. It is apart from logs_to. null: until the user revokes it`);
 
 const metrics = z
   .array(z.enum(METRIC_KEYS))
@@ -53,7 +59,11 @@ const email = z.string().trim().max(254).pipe(z.email()).describe("The doctor's 
 const code = z
   .string()
   .max(100)
-  .refine((c) => CodeSchema.safeParse(c).success, `The code needs ${CODE_MIN} to 64 letters or digits`);
+  .refine((c) => CodeSchema.safeParse(c).success, "The code has 8 digits");
+const emailCode = z
+  .boolean()
+  .optional()
+  .describe("Put the code in the email. Default true. false: the user gives it to the doctor themselves, for an inbox others read too");
 const words = {
   patient_name: text(NAME_MAX, "The user's own name as the patient, for the email. Left out, the name in their account is used; if there is none the call is refused: ask the user, do not guess"),
   email_subject: text(SUBJECT_MAX, "Subject of the email the doctor gets. Empty: 'Patient <name> - intake data for EKG insights'"),
@@ -64,7 +74,7 @@ const words = {
 };
 
 /** Only these reach the audit log. */
-const AUDITED = ["doctor_id", "metrics", "logs_from", "logs_to", "access_ends", "make_new_code", "limit", "before_ms"];
+const AUDITED = ["doctor_id", "metrics", "logs_from", "logs_to", "access_ends", "make_new_code", "email_code", "limit", "before_ms"];
 const auditOf = (args: Record<string, unknown>) =>
   Object.fromEntries(AUDITED.filter((k) => args[k] !== undefined).map((k) => [k, args[k]]));
 
@@ -102,7 +112,7 @@ export function registerCareReadTools(server: McpServer): void {
       title: "Doctors with access",
       annotations: READ,
       description:
-        "The doctors the user gave access to their records, newest first. `status`: active; locked (too many wrong codes, needs a new code); ended (past `access_ends`); revoked. `logs_from`/`logs_to` are the days they can see, included; null is no limit. `last_emailed` is when the email with their link last went out. `last_sign_in` is null if they never signed in. The code is never shown: it is stored scrambled. If `email_ready` is false, no doctor can sign in, because the server cannot send email.",
+        "The doctors the user gave access to their records, newest first. `status`: active; locked (too many wrong codes, needs a new code); ended (past `access_ends`); revoked. `logs_from`/`logs_to` are the days they can see, included, or a day with a time, in the doctor's `timezone`; null is no limit. `last_emailed` is when the email with their link last went out. `last_sign_in` is null if they never signed in. The code is never shown: it is stored scrambled. If `email_ready` is false, no doctor can sign in, because the server cannot send email.",
       inputSchema: z.object({ timezone: timezoneArg }),
     },
     async (args, ctx) => run(ctx, "list_doctors", args, care.doctors),
@@ -199,7 +209,8 @@ export function registerCareWriteTools(server: McpServer): void {
         logs_from: logsFrom,
         logs_to: logsTo.optional(),
         access_ends: accessEnds.optional(),
-        code: code.optional().describe(`A code the user chose, ${CODE_MIN} or more letters or digits. Refused if easy to guess, like 11111111, 12345678 or a repeated pattern. Leave out to have 8 digits made`),
+        code: code.optional().describe("8 digits the user chose, with or without the dash. Refused if easy to guess, like 11111111, 12345678 or a repeated pattern. Leave out to have one made"),
+        email_code: emailCode,
         ...words,
         allow_same_email: z.boolean().optional().describe("Add a second access for an address already on the list"),
         timezone: timezoneArg,
@@ -222,6 +233,7 @@ export function registerCareWriteTools(server: McpServer): void {
             patientName: args.patient_name,
             emailSubject: args.email_subject,
             note: args.note,
+            emailCode: args.email_code ?? true,
             allowSameEmail: args.allow_same_email,
           }),
         true,
@@ -233,7 +245,7 @@ export function registerCareWriteTools(server: McpServer): void {
     {
       title: "Change a doctor's access",
       annotations: { ...SHARES, destructiveHint: true },
-      description: `Change one doctor on the list. Give only what changes; the rest stays. \`metrics\` replaces the whole list. An empty text clears it. It counts from the doctor's next request. To unlock a locked access, to give a revoked one again, or when the code is lost, set \`make_new_code\` (or a \`code\` the user chose): the answer then has the new \`code\` and the \`link\` (a new link after a revoke). A new code or a new email signs the doctor out. A new email address, and giving revoked or ended access again, sends the doctor the email with the link; other changes send nothing. An ended access needs a later \`access_ends\`, or null. A new email or more metrics or days shares health data further: show the user the change first and wait for their yes. ${HAND_OVER} ${REFUSAL}`,
+      description: `Change one doctor on the list. Give only what changes; the rest stays. \`metrics\` replaces the whole list. An empty text clears it. It counts from the doctor's next request. To unlock a locked access, to give a revoked one again, or when the code is lost, set \`make_new_code\` (or a \`code\` the user chose): the answer then has the new \`code\` and the \`link\` (a new link after a revoke). A new code or a new email signs the doctor out. A new email address, a new code (unless \`email_code\` is false) and giving revoked or ended access again send the doctor the email; other changes send nothing. A code that was set before cannot be emailed, so to move a doctor to a new address set a new code too. An ended access needs a later \`access_ends\`, or null. A new email or more metrics or days shares health data further: show the user the change first and wait for their yes. ${HAND_OVER} ${REFUSAL}`,
       inputSchema: z
         .object({
           doctor_id: doctorId,
@@ -243,12 +255,13 @@ export function registerCareWriteTools(server: McpServer): void {
           logs_from: logsFrom.optional(),
           logs_to: logsTo.optional(),
           access_ends: accessEnds.optional(),
-          code: code.optional().describe("A new code the user chose. Refused if easy to guess"),
+          code: code.optional().describe("A new code of 8 digits the user chose. Refused if easy to guess"),
           make_new_code: z.boolean().optional().describe("Make a new 8-digit code"),
+          email_code: emailCode,
           ...words,
           timezone: timezoneArg,
         })
-        .refine(({ doctor_id: _id, timezone: _zone, make_new_code: make, ...rest }) => make || Object.values(rest).some((v) => v !== undefined), {
+        .refine(({ doctor_id: _id, timezone: _zone, make_new_code: make, email_code: _how, ...rest }) => make || Object.values(rest).some((v) => v !== undefined), {
           message: "Give at least one thing to change",
           path: ["doctor_id"],
         }),
@@ -271,6 +284,7 @@ export function registerCareWriteTools(server: McpServer): void {
             patientName: args.patient_name,
             emailSubject: args.email_subject,
             note: args.note,
+            emailCode: args.email_code ?? true,
           }),
         true,
       ),
@@ -281,10 +295,10 @@ export function registerCareWriteTools(server: McpServer): void {
     {
       title: "Email a doctor their link",
       annotations: SHARES,
-      description: `Send one doctor the email with the saved subject, the note and their link again: when it did not arrive, or after a change to the note. add_doctor already sends it, so do not call this right after. Only for an active access, once a minute and 10 times a day. The code is not in it. Ask the user first. ${REFUSAL}`,
-      inputSchema: z.object({ doctor_id: doctorId }),
+      description: `Send one doctor the email with the saved subject, the note and their link again: when it did not arrive, or after a change to the note. add_doctor already sends it, so do not call this right after. Only for an active access, once a minute and 10 times a day. Give the \`code\` to have it in there, if you still have it from the answer that set it: it cannot be read back, and another one is refused. Ask the user first. ${REFUSAL}`,
+      inputSchema: z.object({ doctor_id: doctorId, code: code.optional().describe("The code that is set now, to put in the email") }),
     },
-    async (args, ctx) => run(ctx, "email_doctor", args, (caller) => care.invite(caller, args.doctor_id), true),
+    async (args, ctx) => run(ctx, "email_doctor", args, (caller) => care.invite(caller, args.doctor_id, args.code), true),
   );
 
   server.registerTool(

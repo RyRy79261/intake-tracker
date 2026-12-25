@@ -113,7 +113,7 @@ afterAll(async () => {
 });
 beforeEach(async () => {
   vi.useFakeTimers({ toFake: ["Date"], now: NOW });
-  await ctx.pool.query("TRUNCATE care_contacts, weight_records, mcp_audit_log CASCADE");
+  await ctx.pool.query("TRUNCATE care_contacts, weight_records, journal_entries, mcp_audit_log CASCADE");
   claude = await connect(ctx.testUserId);
   // Berlin days: 11 January 23:30, 12 January 00:30, 14 January 23:30.
   await weigh(ctx.testUserId, "w1", Date.UTC(2027, 0, 11, 22, 30), 80.1);
@@ -137,13 +137,14 @@ describe("Claude sets up a doctor", () => {
       emailed: true,
       email_ready: true,
     });
-    // The doctor already has the link, the note and the last day, and not the code.
+    // The doctor already has the link, the note the last day and the code.
     const mail = mails().at(-1)!;
     expect(mail).toMatchObject({ to: "adler@example.com", url: saved.link, subject: "Patient Sam Patient - intake data for EKG insights" });
     expect(mail.text).toContain(note);
-    expect(mail.text).toMatch(/Last day: .*31/);
-    expect(mail.text).not.toContain(saved.code);
-    expect(saved.code).toMatch(/^\d{4} \d{4}$/);
+    expect(mail.text).toMatch(/Works until: The end of 31 Jan 2027/);
+    expect(mail.text).toContain(`Your code: ${saved.code}`);
+    expect(saved.code_emailed).toBe(true);
+    expect(saved.code).toMatch(/^\d{4}-\d{4}$/);
     expect(saved.link).toMatch(/\/shared#[\w-]{43}$/);
 
     const read = await openRecord(saved.link, "adler@example.com", saved.code);
@@ -170,7 +171,7 @@ describe("Claude sets up a doctor", () => {
     const changed = await claude<Saved>("update_doctor", { doctor_id: id, logs_to: null, timezone: "Asia/Tokyo" });
     expect(changed).toMatchObject({ ok: true, doctor: { name: DOCTOR.name, note: "Hello", logs_to: null, access_ends: null }, records: { weight: 2 } });
     expect(changed.code).toBeUndefined();
-    expect(changed.emailed).toBeNull();
+    expect(changed).toMatchObject({ emailed: null, code_emailed: false });
     expect((await read()).body).toMatchObject({ dataFrom: Date.UTC(2027, 0, 11, 23), dataTo: null });
     expect((await read()).body.rows).toHaveLength(2);
     expect(await claude("update_doctor", { doctor_id: id, note: "" })).toMatchObject({ doctor: { note: "" } });
@@ -203,12 +204,26 @@ describe("Claude sets up a doctor", () => {
     expect(again.doctor.status).toBe("active");
     expect(again.link).not.toBe(saved.link);
     expect(again.emailed).toBe(true);
-    expect(mails().at(-1)!.url).toBe(again.link);
+    expect(mails().at(-1)!).toMatchObject({ url: again.link, text: expect.stringContaining(`Your code: ${again.code}`) });
     expect(await claude("email_doctor", { doctor_id: id })).toMatchObject({ ok: false, message: expect.stringContaining("just now") });
     vi.setSystemTime(NOW + 61_000);
-    expect(await claude("email_doctor", { doctor_id: id })).toEqual({ ok: true, doctor_id: id, emailed: true });
+    expect(await claude("email_doctor", { doctor_id: id })).toEqual({ ok: true, doctor_id: id, emailed: true, code_emailed: false });
+    vi.setSystemTime(NOW + 122_000);
+    expect(await claude("email_doctor", { doctor_id: id, code: "2204-7719" })).toMatchObject({ ok: false, message: expect.stringContaining("not the code") });
+    expect(await claude("email_doctor", { doctor_id: id, code: again.code })).toMatchObject({ emailed: true, code_emailed: true });
     expect(await signIn(saved.link, DOCTOR.email, again.code)).toEqual({ status: "ended" });
     expect(await signIn(again.link, DOCTOR.email, again.code)).toEqual({ status: "sent" });
+  });
+
+  it("leaves the code out of the email for a shared inbox", async () => {
+    const saved = await claude<Saved>("add_doctor", { ...DOCTOR, email_code: false });
+    expect(saved).toMatchObject({ emailed: true, code_emailed: false });
+    expect(mails().at(-1)!.text).not.toContain(saved.code);
+    const sent = mails().length;
+    const changed = await claude<Saved>("update_doctor", { doctor_id: saved.doctor.doctor_id, make_new_code: true, email_code: false });
+    expect(changed).toMatchObject({ emailed: null, code_emailed: false });
+    expect(mails()).toHaveLength(sent);
+    expect(await claude("update_doctor", { doctor_id: saved.doctor.doctor_id, make_new_code: true })).toMatchObject({ emailed: true, code_emailed: true });
   });
 
   it("removes a doctor with their log", async () => {
@@ -220,7 +235,7 @@ describe("Claude sets up a doctor", () => {
 
   it("refuses a code that is easy to guess, for a new doctor and for a change", async () => {
     const refused = { ok: false, message: expect.stringContaining("too easy to guess") };
-    for (const code of ["11111111", "12345678", "482482"]) expect(await claude("add_doctor", { ...DOCTOR, code }), code).toEqual(refused);
+    for (const code of ["11111111", "12345678", "48204820"]) expect(await claude("add_doctor", { ...DOCTOR, code }), code).toEqual(refused);
     expect(await claude("list_doctors")).toMatchObject({ doctors: [] });
     const { doctor, link, code } = await claude<Saved>("add_doctor", DOCTOR);
     expect(await claude("update_doctor", { doctor_id: doctor.doctor_id, name: "Changed", code: "7777 7777" })).toEqual(refused);
@@ -278,6 +293,39 @@ describe("Claude sets up a doctor", () => {
     expect(body.rows.map((r) => r.id)).toEqual(["weight-n2", "weight-n3"]);
     expect(body.counts).toEqual({ weight: 2 });
     expect((await claude<Saved>("count_shareable_records", days)).records.weight).toBe(2);
+  });
+
+  it("shares up to a time, and stops at another", async () => {
+    // Weights at 11:59, 12:00 on 14 January in Berlin, besides the 00:30 of 12 January and 23:30 of the 14th.
+    await weigh(ctx.testUserId, "t1", Date.UTC(2027, 0, 14, 10, 59), 81);
+    await weigh(ctx.testUserId, "t2", Date.UTC(2027, 0, 14, 11), 82);
+    const entry = (id: string, day: number, timePrecision: "day" | "approx") => ({
+      id, userId: ctx.testUserId, words: id, finding: id, kind: "event" as const, places: [], severity: null, timePrecision,
+      timestamp: Date.UTC(2027, 0, day, 8), createdAt: NOW, updatedAt: NOW, deletedAt: null, deviceId: "d", timezone: ZONE, serverUpdatedAt: NOW,
+    });
+    await ctx.db.insert(schema.journalEntries).values([entry("13th", 13, "day"), entry("14th", 14, "day"), entry("About", 14, "approx")]);
+    const limits = { logs_from: "2027-01-12T08:00", logs_to: "2027-01-14T12:00" };
+    const saved = await claude<Saved>("add_doctor", { ...DOCTOR, ...limits, metrics: ["weight", "journal"], access_ends: "2027-01-15T14:00" });
+    expect(saved.doctor).toMatchObject({ ...limits, access_ends: "2027-01-15T14:00", timezone: ZONE });
+    // Nobody knows whether the entry of the 14th was before noon.
+    expect(saved.records).toEqual({ weight: 1, journal: 2 });
+    expect(mails().at(-1)!.text).toContain("Works until: 15 Jan 2027, 14:00 (Europe/Berlin time)");
+    const read = await openRecord(saved.link, DOCTOR.email, saved.code);
+    const { body } = await read();
+    expect(body.rows.map((r) => r.id)).toEqual(["journal-13th", "journal-About", "weight-t1"]);
+    expect(body).toMatchObject({ counts: { weight: 1, journal: 2 }, zone: ZONE, sessionEndsAt: Date.UTC(2027, 0, 15, 13) });
+
+    // From another place: the times given before keep their moment and their zone.
+    const id = saved.doctor.doctor_id;
+    await claude("update_doctor", { doctor_id: id, name: "Dr A", timezone: "America/New_York" });
+    expect(await claude("list_doctors", { timezone: "America/New_York" })).toMatchObject({ doctors: [{ ...limits, timezone: ZONE }] });
+    expect(await claude("update_doctor", { doctor_id: id, logs_to: "2027-01-14T12:01" })).toMatchObject({ doctor: { logs_to: "2027-01-14T12:01", timezone: ZONE }, records: { weight: 2 } });
+    // Back to whole days, both entries of a day count again.
+    expect(await claude("update_doctor", { doctor_id: id, logs_to: "2027-01-14" })).toMatchObject({ doctor: { logs_to: "2027-01-14" }, records: { weight: 3, journal: 3 } });
+    expect(await claude("update_doctor", { doctor_id: id, logs_to: "2027-03-28T02:30" })).toMatchObject({ ok: false, message: expect.stringContaining("skip this time") });
+
+    vi.setSystemTime(Date.UTC(2027, 0, 15, 13));
+    expect(await read()).toEqual({ status: 401, body: { refused: "ended" } });
   });
 
   it("explains a refusal", async () => {

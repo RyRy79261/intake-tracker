@@ -7,7 +7,7 @@ import { renderEmail } from "@/lib/server/care/email-layout";
 
 const URL_ = "https://app.test/shared/open#token";
 const MAIL = { to: "d@example.com", url: URL_, patientName: "" };
-const INVITE = { url: "https://app.test/shared#secret", ends: "", patientName: "", emailSubject: "", note: "" };
+const INVITE = { url: "https://app.test/shared#secret", code: "", ends: "", patientName: "", emailSubject: "", note: "" };
 const fetchMock = vi.fn<typeof fetch>();
 const logged = () => vi.mocked(console.error).mock.calls.flat().join(" ");
 
@@ -103,16 +103,21 @@ it("invites with the owner's name, note, link and last day, and leaves no empty 
   expect(full.subject).toBe("Patient Sam O'Neil - intake data for EKG insights");
   expect(full.text).toContain("Sam O'Neil is sharing their health record with you.");
   expect(full.text).toContain(`A note from Sam O'Neil:\n${note}`);
-  expect(full.text).toContain("Last day: 31 January 2027");
+  expect(full.text).toContain("Works until: 31 January 2027");
   expect(full.html).toContain("Sam O&#39;Neil is sharing their health record with you");
   expect(full.html).toContain("Palpitations since May.<br>Please look at 12 January.");
   expect(full.html).toContain(`href="${INVITE.url}"`);
   expect(buildInviteEmail({ ...INVITE, patientName: "Sam", emailSubject: "For Tuesday" }).subject).toBe("For Tuesday");
 
+  const withCode = buildInviteEmail({ ...INVITE, code: "48271950" });
+  expect(withCode.text).toContain("Your code: 4827-1950");
+  expect(withCode.html).toContain(">4827-1950</p>");
+  expect(withCode.text).not.toContain("not in this email");
+
   const bare = buildInviteEmail(INVITE);
   expect(bare.subject).toBe("Intake data for EKG insights");
   for (const part of [bare.text, bare.html]) {
-    expect(part).not.toMatch(/A note from|Patient|Last day/);
+    expect(part).not.toMatch(/A note from|Patient|Works until/);
     expect(part).toContain("It is not in this email.");
     expect(part).toContain("What is Intake Tracker?");
     expect(part).toContain("Open EKG file");
