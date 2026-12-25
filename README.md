@@ -395,7 +395,7 @@ AI features require an authenticated Neon Auth session and a server-side `ANTHRO
 
 ## Claude Custom Connector (MCP)
 
-The app ships a [Model Context Protocol](https://modelcontextprotocol.io) server so you can attach **your own data** to a Claude chat as a custom connector and ask Claude to query it directly — "what was my average BP last week?", "how much water have I logged today?", "list my active medications". It reads your data; with the `intake-tracker:write` scope granted it can also log entries, and delete only the entries it logged; with `intake-tracker:care` it can manage which doctors see your records. It cannot edit records or delete entries you logged in the app.
+The app ships a [Model Context Protocol](https://modelcontextprotocol.io) server so you can attach **your own data** to a Claude chat as a custom connector and ask Claude to query it directly — "what was my average BP last week?", "how much water have I logged today?", "list my active medications". It reads your data; with the `intake-tracker:write` scope granted it can also log entries, and delete only the entries it logged; with `intake-tracker:care` it can list doctors and preview what they see, and with both also add, change and end their access. It cannot edit records or delete entries you logged in the app.
 
 ### Prerequisites
 

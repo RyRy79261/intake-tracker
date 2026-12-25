@@ -85,7 +85,8 @@ and `/api/shared/*` (doctor).
   server cannot check is whether the address Claude found is the right one: a
   hostile email could suggest another. The tools tell Claude to show the
   address, metrics and dates and wait for a yes, and are marked as reaching
-  outside so the client asks before running them.
+  outside. Neither is enforced here: whether the client asks first depends on
+  its own settings, so the manual says to keep these tools on Ask.
 - **Not covered:** someone with the link, the code and the doctor's inbox, and
   screenshots or printouts made while access was on.
 

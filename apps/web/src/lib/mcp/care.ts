@@ -8,8 +8,8 @@
  */
 import "server-only";
 import {
-  EditDoctorSchema,
   NewDoctorSchema,
+  PatchDoctorSchema,
   normalEmail,
   standardSubject,
   type Doctor,
@@ -157,7 +157,8 @@ export const counts = (caller: Caller, asked: Days) =>
   answered(async () => {
     const zone = await getUserTimeZone(caller.userId, caller.timezone);
     const period = limits(asked, zone, OPEN);
-    return { records: await countRecords(caller.userId, period, METRIC_KEYS), ...days(period, zone), timezone: zone };
+    const scope = METRIC_KEYS.filter((k) => k !== "journal" || caller.journal);
+    return { records: await countRecords(caller.userId, period, scope), ...days(period, zone), timezone: zone };
   });
 
 export interface PreviewInput extends Days {
@@ -225,19 +226,21 @@ export const add = (caller: Caller, input: AddInput) =>
 export const update = (caller: Caller, id: string, input: UpdateInput) =>
   answered(async () => {
     const [was, zone] = await Promise.all([findDoctor(caller.userId, id), getUserTimeZone(caller.userId, caller.timezone)]);
-    const scope = input.metrics ?? was.scope;
-    mayShow(caller, scope);
+    mayShow(caller, input.metrics ?? was.scope);
+    const next = limits(input, zone, was);
     const code = input.code ?? (input.makeNewCode ? makeCode() : undefined);
     await editDoctor(
       caller.userId,
       id,
       checked(
-        EditDoctorSchema.safeParse({
-          name: input.name ?? was.name,
-          email: input.email ?? was.email,
-          scope,
-          ...limits(input, zone, was),
-          // Left out, the old words stay.
+        // Only what was given: what is left out keeps the value it has by then.
+        PatchDoctorSchema.safeParse({
+          name: input.name,
+          email: input.email,
+          scope: input.metrics,
+          dataFrom: input.logsFrom === undefined ? undefined : next.dataFrom,
+          dataTo: input.logsTo === undefined ? undefined : next.dataTo,
+          expiresAt: input.accessEnds === undefined ? undefined : next.expiresAt,
           patientName: input.patientName,
           emailSubject: input.emailSubject,
           note: input.note,

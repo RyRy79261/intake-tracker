@@ -67,6 +67,8 @@ const doctorFields = {
 export const NewDoctorSchema = z.object({ ...doctorFields, code: CodeSchema }).refine(endsAfterStart);
 /** An edit. Without a code the old one stays. */
 export const EditDoctorSchema = z.object({ ...doctorFields, code: CodeSchema.optional() }).refine(endsAfterStart);
+/** An edit of only some fields. The caller checks that the period does not end before it starts. */
+export const PatchDoctorSchema = z.object({ ...doctorFields, code: CodeSchema }).partial();
 export const PeriodSchema = z.object(periodFields).refine(endsAfterStart);
 export const PreviewSchema = z
   .object({ ...periodFields, scope: ScopeSchema, before: instant.nullish() })
@@ -74,6 +76,7 @@ export const PreviewSchema = z
 
 export type NewDoctor = z.infer<typeof NewDoctorSchema>;
 export type EditDoctor = z.infer<typeof EditDoctorSchema>;
+export type PatchDoctor = z.infer<typeof PatchDoctorSchema>;
 export type Period = z.infer<typeof PeriodSchema>;
 
 export type AccessStatus = "active" | "locked" | "ended" | "revoked";

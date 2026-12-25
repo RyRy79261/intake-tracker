@@ -30,7 +30,7 @@ const HAND_OVER =
   "The user, or you at their request, then sends the doctor the `link` in a message. The `code` goes another way, by phone or in person: never put the link and the code in the same email or message. The app sends no invitation; it emails the doctor a sign-in link, with the note, each time they enter their email and the code.";
 const REFUSAL = "A refusal comes back as `ok: false` with a `message`; tell the user.";
 
-const doctorId = z.string().min(1).max(100).describe("The doctor_id, from list_doctors");
+const doctorId = z.uuid("Take the doctor_id from list_doctors").describe("The doctor_id, from list_doctors");
 
 const isDay = (s: string): boolean => {
   const t = Date.parse(`${s}T00:00:00Z`);
@@ -137,7 +137,7 @@ export function registerCareReadTools(server: McpServer): void {
       title: "Records per metric",
       annotations: READ,
       description:
-        "How many records the user has of each metric between two days. Use it before add_doctor to choose metrics and dates that hold data.",
+        "How many records the user has of each metric between two days (the journal only if this connection may read it). Use it before add_doctor to choose metrics and dates that hold data.",
       inputSchema: z.object({ logs_from: logsFrom.optional(), logs_to: logsTo.optional(), timezone: timezoneArg }),
     },
     async (args, ctx) =>

@@ -167,6 +167,21 @@ describe("Claude sets up a doctor", () => {
     expect(await claude("update_doctor", { doctor_id: id, note: "" })).toMatchObject({ doctor: { note: "" } });
   });
 
+  it("keeps a restriction that was made while another change was under way", async () => {
+    const { doctor } = await claude<Saved>("add_doctor", { ...DOCTOR, metrics: ["weight", "bp"] });
+    const doctors = await import("@/lib/server/care/doctors");
+    const edit = doctors.editDoctor;
+    // Between the note's read and its write, another call takes blood pressure away.
+    const spy = vi.spyOn(doctors, "editDoctor").mockImplementationOnce(async (...args) => {
+      await edit(ctx.testUserId, doctor.doctor_id, { scope: ["weight"], dataFrom: Date.UTC(2027, 0, 14, 23) });
+      await edit(...args);
+    });
+    const saved = await claude<Saved>("update_doctor", { doctor_id: doctor.doctor_id, note: "Hello" });
+    expect(spy).toHaveBeenCalled();
+    spy.mockRestore();
+    expect(saved.doctor).toMatchObject({ note: "Hello", metrics: ["weight"], logs_from: "2027-01-15" });
+  });
+
   it("revokes at once, and gives access again only with a new code and link", async () => {
     const saved = await claude<Saved>("add_doctor", DOCTOR);
     const id = saved.doctor.doctor_id;
@@ -197,7 +212,7 @@ describe("Claude sets up a doctor", () => {
     // A retried call must not give a second access.
     expect(await add({ email: "ADLER@example.com" })).toMatchObject({ ok: false, message: expect.stringContaining(doctor.doctor_id) });
     expect(await add({ allow_same_email: true })).toMatchObject({ ok: true });
-    expect(await claude("revoke_doctor", { doctor_id: "nope" })).toMatchObject({ ok: false });
+    expect(await claude("revoke_doctor", { doctor_id: "6f1c2a8e-5b7d-4c3a-9e2f-1a2b3c4d5e6f" })).toMatchObject({ ok: false });
   });
 
   it("shows the journal to nobody through a connection that may not read it", async () => {
@@ -206,6 +221,7 @@ describe("Claude sets up a doctor", () => {
     const without = await connect(ctx.testUserId, ["read", "write", "care"]);
     const refused = { ok: false, message: expect.stringContaining("journal") };
     expect(await without("add_doctor", { ...DOCTOR, metrics, email: "b@example.com" })).toMatchObject(refused);
+    expect((await without<Saved>("count_shareable_records")).records).not.toHaveProperty("journal");
     expect(await without("preview_doctor_access", { metrics })).toMatchObject(refused);
     expect(await without("preview_doctor_access", { doctor_id: doctor.doctor_id })).toMatchObject(refused);
     // Changing the address would send a journal that was already shared to someone else.

@@ -47,6 +47,7 @@ async function connect(scopes = ALL): Promise<Client> {
 const textOf = (r: Awaited<ReturnType<Client["callTool"]>>) => (r.content as { text: string }[]).map((c) => c.text).join("\n");
 const called = () => Object.values(care).some((fn) => fn.mock.calls.length > 0);
 
+const ID = "6f1c2a8e-5b7d-4c3a-9e2f-1a2b3c4d5e6f";
 const DOCTOR = {
   name: "Dr M. Adler",
   email: "adler@example.com",
@@ -55,14 +56,14 @@ const DOCTOR = {
 };
 const ARGS: Record<string, Record<string, unknown>> = {
   list_doctors: {},
-  get_doctor_log: { doctor_id: "d1" },
-  get_doctor_link: { doctor_id: "d1" },
+  get_doctor_log: { doctor_id: ID },
+  get_doctor_link: { doctor_id: ID },
   count_shareable_records: {},
   preview_doctor_access: { metrics: ["bp"] },
   add_doctor: DOCTOR,
-  update_doctor: { doctor_id: "d1", name: "Practice" },
-  revoke_doctor: { doctor_id: "d1" },
-  remove_doctor: { doctor_id: "d1" },
+  update_doctor: { doctor_id: ID, name: "Practice" },
+  revoke_doctor: { doctor_id: ID },
+  remove_doctor: { doctor_id: ID },
 };
 
 let client: Client;
@@ -120,20 +121,22 @@ describe("doctor access tools", () => {
     ["add_doctor", { ...DOCTOR, metrics: ["ecg"] }, /metrics/],
     ["add_doctor", { ...DOCTOR, code: "12 34" }, /6 to 64/],
     ["add_doctor", { ...DOCTOR, note: "x".repeat(601) }, /note/],
-    ["update_doctor", { doctor_id: "d1" }, /at least one thing/],
-    ["update_doctor", { doctor_id: "d1", make_new_code: false }, /at least one thing/],
+    ["revoke_doctor", { doctor_id: "adler@example.com" }, /list_doctors/],
+    ["update_doctor", { doctor_id: ID }, /at least one thing/],
+    ["update_doctor", { doctor_id: ID, make_new_code: false }, /at least one thing/],
     ["preview_doctor_access", {}, /either doctor_id or metrics/],
-    ["preview_doctor_access", { doctor_id: "d1", metrics: ["bp"] }, /either doctor_id or metrics/],
-    ["preview_doctor_access", { doctor_id: "d1", logs_from: "2027-01-12" }, /saved days/],
+    ["preview_doctor_access", { doctor_id: ID, metrics: ["bp"] }, /either doctor_id or metrics/],
+    ["preview_doctor_access", { doctor_id: ID, logs_from: "2027-01-12" }, /saved days/],
   ])("refuses %s with %j", async (name, args, reason) => {
     const res = await client.callTool({ name, arguments: args });
     expect(res.isError).toBe(true);
     expect(textOf(res)).toMatch(reason);
     expect(called()).toBe(false);
+    expect(writeMcpAudit).not.toHaveBeenCalled();
   });
 
   it("keeps null (no limit) apart from left out (unchanged)", async () => {
-    await client.callTool({ name: "update_doctor", arguments: { doctor_id: "d1", logs_to: null } });
+    await client.callTool({ name: "update_doctor", arguments: { doctor_id: ID, logs_to: null } });
     const change = care.update.mock.calls[0]![2] as Record<string, unknown>;
     expect(change.logsTo).toBeNull();
     expect(change.logsFrom).toBeUndefined();
@@ -143,9 +146,9 @@ describe("doctor access tools", () => {
   it("keeps names, addresses, codes and the note out of the audit log", async () => {
     const secret = { name: "SECRET-1", email: "secret-2@example.com", code: "SECRET3", patient_name: "SECRET-4", email_subject: "SECRET-5", note: "SECRET-6" };
     await client.callTool({ name: "add_doctor", arguments: { ...DOCTOR, ...secret } });
-    await client.callTool({ name: "update_doctor", arguments: { doctor_id: "d1", ...secret } });
+    await client.callTool({ name: "update_doctor", arguments: { doctor_id: ID, ...secret } });
     expect(JSON.stringify(writeMcpAudit.mock.calls)).not.toMatch(/secret/i);
     expect(writeMcpAudit.mock.calls[0]![0]).toMatchObject({ argsForAudit: { metrics: ["bp", "journal"], logs_from: "2027-01-12" } });
-    expect(writeMcpAudit.mock.calls[1]![0]).toMatchObject({ argsForAudit: { doctor_id: "d1" } });
+    expect(writeMcpAudit.mock.calls[1]![0]).toMatchObject({ argsForAudit: { doctor_id: ID } });
   });
 });
