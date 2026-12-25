@@ -1480,11 +1480,11 @@ export const shareGrants = pgTable(
     linkEnc: text("link_enc").notNull(),
     /** HMAC of the code, keyed from the server secret. */
     codeHmac: text("code_hmac").notNull(),
-    /** Encrypted: the owner's name, as the sign-in email gives it. Empty: none. */
+    /** Encrypted: the owner's name, as the emails give it. Empty: none. */
     patientName: text("patient_name").notNull().default(""),
     /** Encrypted: the subject of that email. Empty: the standard one. */
     emailSubject: text("email_subject").notNull().default(""),
-    /** Encrypted: the owner's words to the doctor, sent in the sign-in email. Empty: none. */
+    /** Encrypted: the owner's words to the doctor, sent in the email with the link. Empty: none. */
     note: text("note").notNull().default(""),
     /** Wrong tries since the code was set; at the limit `locked_at` is set. */
     failedTries: integer("failed_tries").notNull().default(0),
@@ -1496,6 +1496,8 @@ export const shareGrants = pgTable(
     dataTo: bigint("data_to", { mode: "number" }),
     /** Null: until revoked. */
     expiresAt: bigint("expires_at", { mode: "number" }),
+    /** The IANA zone these three were set in, to show them as they were given. Null: set as whole days, before times were possible. */
+    zone: text("zone"),
     revokedAt: bigint("revoked_at", { mode: "number" }),
     /**
      * Emailed links and sessions count only while their round is this one. A
@@ -1574,7 +1576,7 @@ export const shareLog = pgTable(
   (t) => ({
     eventCheck: check(
       "share_log_event_check",
-      sql`${t.event} IN ('created','changed','new_code','wrong_code','locked','email_sent','signed_in','viewed','signed_out','revoked')`,
+      sql`${t.event} IN ('created','changed','new_code','invited','wrong_code','locked','email_sent','signed_in','viewed','signed_out','revoked')`,
     ),
     grantAtIdx: index("idx_share_log_grant_at").on(t.grantId, t.at),
   }),

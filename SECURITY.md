@@ -46,7 +46,8 @@ and `/api/shared/*` (doctor).
   emailed link needs a click, so a mail scanner cannot use it up.
 - **Wrong tries:** ten in the life of a code, counted in Postgres and taken
   before the check, so parallel requests cannot get more. Then it locks until
-  the owner sets a new code. One email a minute, ten a day.
+  the owner sets a new code. A code that is easy to guess (`isWeakCode`) is
+  never saved, whoever sends it. One email a minute, ten a day.
 - **Session:** 3 hours, not extended, in a `__Host-` HttpOnly,
   `SameSite=Strict` cookie. It is not an app login: `withAuth` never accepts
   it. Every request re-reads the access (revoked, ended, locked, metrics,
@@ -71,11 +72,20 @@ and `/api/shared/*` (doctor).
   no service worker, no local database and no app providers; they are
   `noindex`, `no-referrer` and `no-store`. An EKG file the doctor opens is
   read in the browser and is never uploaded.
-- **The email** goes out through Resend (kept there 30 days, in the US) and
-  holds no health data of its own. The owner can add their name, a
-  subject and a note (`patient_name`, `email_subject` and `note` in
-  `share_grants`, encrypted in the database), which
-  are sent in that email as written; the form says so.
+- **Two emails** go out through Resend (kept there 30 days, in the US). They
+  hold no health data of their own.
+  - *The invitation* (`invite.ts`), when access is given, given again or moved
+    to a new address, and when the owner sends it again (one a minute, ten a
+    day): the owner's name, subject and note as written (`patient_name`,
+    `email_subject` and `note` in `share_grants`, encrypted in the database)
+    and the link. It also has the code, unless the owner turns that off for an
+    inbox others read too. What protects the record is then the inbox: whoever
+    reads it can sign in, and a link or code that got out without it is of no
+    use, because the one-time link only ever goes to that address. With the
+    code left out, someone in the inbox still needs it, with its ten tries.
+    The code is kept only as a hash, so it can be emailed only by the request
+    that sets it, or when the owner gives it again (`isCodeOf`).
+  - *The sign-in email*: the one-time link and the owner's name.
 - **Claude can manage it** through the MCP connector (`src/lib/mcp/care.ts`),
   with a scope of its own, `intake-tracker:care`: a connection approved before
   that is refused until the owner approves it again. The tools call the same
@@ -196,7 +206,7 @@ The auth patterns are designed for future server-side sync:
 | `DATABASE_URL` | **Secret** | Server only | Neon Postgres connection (Neon Auth + push tables) |
 | `ANTHROPIC_API_KEY` | **Secret** | Server only | AI parse/search/enrich API |
 | `API_KEY_ENCRYPTION_SECRET` | **Secret** | Server only | Key vault, field vault and the hash of doctors' codes |
-| `RESEND_API_KEY` | **Secret** | Server only | Sends the sign-in email of doctor access |
+| `RESEND_API_KEY` | **Secret** | Server only | Sends the two emails of doctor access |
 | `RESEND_FROM_EMAIL` | Safe | Server only | Sender of that email |
 | `ALLOWED_EMAILS` | Safe | Server only | Email whitelist for auth |
 | `NEXT_PUBLIC_APP_VERSION` | Safe | Client | Display version (from package.json) |

@@ -11,29 +11,28 @@ import {
   NewDoctorSchema,
   PatchDoctorSchema,
   normalEmail,
-  standardSubject,
+  showCode, standardSubject,
   type Doctor,
   type Period,
 } from "@/lib/care/contract";
 import { makeCode } from "@/lib/care/form";
 import { METRIC_KEYS, type MetricKey } from "@/lib/care/metrics";
-import { endOfDay, firstDay, lastDay, startOfDay } from "@/lib/care/period";
+import { instantOf, momentOf } from "@/lib/care/period";
 import { getUserTimeZone } from "@/lib/mcp/queries";
 import {
   CareError,
-  addDoctor,
   doctorLink,
   doctorLog,
-  editDoctor,
   listDoctors,
   removeDoctor,
   revokeDoctor,
 } from "@/lib/server/care/doctors";
 import { isEmailReady } from "@/lib/server/care/email";
+import { changeAccess, giveAccess, inviteAgain } from "@/lib/server/care/invite";
 import { doctorUrl } from "@/lib/server/care/origin";
 import { countRecords, readTimeline } from "@/lib/server/care/timeline";
 
-/** Days as "YYYY-MM-DD", first and last included. Null: no limit. Undefined: not said. */
+/** "YYYY-MM-DD", first and last day included, or "YYYY-MM-DDTHH:MM". Null: no limit. Undefined: not said. */
 export interface Days {
   logsFrom?: string | null | undefined;
   logsTo?: string | null | undefined;
@@ -44,6 +43,8 @@ interface Details extends Days {
   patientName?: string | undefined;
   emailSubject?: string | undefined;
   note?: string | undefined;
+  /** Whether the code goes in the email. */
+  emailCode: boolean;
 }
 export interface AddInput extends Details {
   name: string;
@@ -84,22 +85,27 @@ async function answered<T extends object>(work: () => Promise<T>): Promise<({ ok
 
 const iso = (t: number | null): string | null => (t === null ? null : new Date(t).toISOString());
 
-/** The days in instants. What was not said keeps its exact moment. */
+/** The limits in instants. What was not said keeps its exact moment. */
 function limits({ logsFrom, logsTo, accessEnds }: Days, zone: string, was: Period & Pick<Doctor, "expiresAt">) {
-  const pick = (day: string | null | undefined, old: number | null, at: typeof startOfDay) =>
-    day === undefined ? old : day === null ? null : at(day, zone);
+  const pick = (name: string, moment: string | null | undefined, old: number | null, edge: "start" | "end") => {
+    if (moment === undefined) return old;
+    if (moment === null) return null;
+    const t = instantOf(moment, zone, edge);
+    if (t === null) throw new CareError(`${name}: the clocks in ${zone} skip this time on that day. Pick another one.`, 400);
+    return t;
+  };
   const period = {
-    dataFrom: pick(logsFrom, was.dataFrom, startOfDay) ?? 0,
-    dataTo: pick(logsTo, was.dataTo, endOfDay),
+    dataFrom: pick("logs_from", logsFrom, was.dataFrom, "start") ?? 0,
+    dataTo: pick("logs_to", logsTo, was.dataTo, "end"),
   };
   if (period.dataTo !== null && period.dataTo <= period.dataFrom) throw new CareError("logs_to is before logs_from.", 400);
-  return { ...period, expiresAt: pick(accessEnds, was.expiresAt, endOfDay) };
+  return { ...period, zone, expiresAt: pick("access_ends", accessEnds, was.expiresAt, "end") };
 }
 const OPEN = { dataFrom: 0, dataTo: null, expiresAt: null };
 
 const days = (p: Period, zone: string) => ({
-  logs_from: p.dataFrom ? firstDay(p.dataFrom, zone) : null,
-  logs_to: p.dataTo === null ? null : lastDay(p.dataTo, zone),
+  logs_from: p.dataFrom ? momentOf(p.dataFrom, p.zone, zone, "start") : null,
+  logs_to: p.dataTo === null ? null : momentOf(p.dataTo, p.zone, zone, "end"),
 });
 
 const shown = (d: Doctor, zone: string) => ({
@@ -109,11 +115,13 @@ const shown = (d: Doctor, zone: string) => ({
   status: d.status,
   metrics: d.scope,
   ...days(d, zone),
-  access_ends: d.expiresAt === null ? null : lastDay(d.expiresAt, zone),
+  access_ends: d.expiresAt === null ? null : momentOf(d.expiresAt, d.zone, zone, "end"),
+  timezone: d.zone ?? zone,
   patient_name: d.patientName,
   email_subject: d.emailSubject || standardSubject(d.patientName),
   note: d.note,
   tries_left: d.triesLeft,
+  last_emailed: iso(d.lastInvite),
   last_sign_in: iso(d.lastSignIn),
 });
 
@@ -178,7 +186,7 @@ export const preview = (caller: Caller, { doctorId, metrics, limit, before, ...a
     return {
       metrics: scope,
       ...days(period, zone),
-      timezone: zone,
+      timezone: period.zone ?? zone,
       records: page.counts,
       entries: page.rows.map((r) => ({
         at: iso(r.at),
@@ -205,7 +213,7 @@ export const add = (caller: Caller, input: AddInput) =>
         );
     }
     const code = input.code ?? makeCode();
-    const id = await addDoctor(
+    const { id, emailed } = await giveAccess(
       caller.userId,
       checked(
         NewDoctorSchema.safeParse({
@@ -217,19 +225,23 @@ export const add = (caller: Caller, input: AddInput) =>
           patientName: input.patientName,
           emailSubject: input.emailSubject,
           note: input.note,
+          emailCode: input.emailCode,
         }),
       ),
+      caller.origin,
     );
-    return { ...(await result(caller, id, zone)), link: await linkOf(caller, id), code, email_ready: isEmailReady() };
+    return { ...(await result(caller, id, zone)), emailed, code_emailed: emailed && input.emailCode, link: await linkOf(caller, id), code: showCode(code), email_ready: isEmailReady() };
   });
 
 export const update = (caller: Caller, id: string, input: UpdateInput) =>
   answered(async () => {
-    const [was, zone] = await Promise.all([findDoctor(caller.userId, id), getUserTimeZone(caller.userId, caller.timezone)]);
+    const was = await findDoctor(caller.userId, id);
+    // Unless told otherwise, times are meant where the others of this doctor were set.
+    const zone = await getUserTimeZone(caller.userId, caller.timezone ?? was.zone ?? undefined);
     mayShow(caller, input.metrics ?? was.scope);
     const next = limits(input, zone, was);
     const code = input.code ?? (input.makeNewCode ? makeCode() : undefined);
-    await editDoctor(
+    const { emailed } = await changeAccess(
       caller.userId,
       id,
       checked(
@@ -241,15 +253,24 @@ export const update = (caller: Caller, id: string, input: UpdateInput) =>
           dataFrom: input.logsFrom === undefined ? undefined : next.dataFrom,
           dataTo: input.logsTo === undefined ? undefined : next.dataTo,
           expiresAt: input.accessEnds === undefined ? undefined : next.expiresAt,
+          zone: input.logsFrom !== undefined || input.logsTo !== undefined || input.accessEnds?.includes("T") ? zone : undefined,
           patientName: input.patientName,
           emailSubject: input.emailSubject,
           note: input.note,
+          emailCode: input.emailCode,
           code,
         }),
       ),
+      caller.origin,
     );
     // Giving revoked access again makes a new link, and always comes with a new code.
-    return { ...(await result(caller, id, zone)), ...(code !== undefined && { link: await linkOf(caller, id), code }) };
+    return { ...(await result(caller, id, zone)), emailed, code_emailed: emailed === true && code !== undefined && input.emailCode, ...(code !== undefined && { link: await linkOf(caller, id), code: showCode(code) }) };
+  });
+
+export const invite = (caller: Caller, id: string, code?: string) =>
+  answered(async () => {
+    const { emailed } = await inviteAgain(caller.userId, id, caller.origin, code);
+    return { doctor_id: id, emailed, code_emailed: emailed && code !== undefined };
   });
 
 export const revoke = (caller: Caller, id: string) =>

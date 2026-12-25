@@ -254,6 +254,7 @@ test.describe("MCP connector handshake", () => {
         "list_doctors",
         "preview_doctor_access",
         "add_doctor",
+        "email_doctor",
         "revoke_doctor",
       ];
       for (const name of expectedTools) {

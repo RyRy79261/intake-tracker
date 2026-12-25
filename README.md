@@ -459,8 +459,9 @@ MCP_PUBLIC_URL=https://your-app.example.com
 | `count_shareable_records` *(care)* | how many records each metric has in a period |
 | `preview_doctor_access` *(care)* | exactly what a doctor sees, or would see |
 | `get_doctor_link` / `get_doctor_log` *(care)* | a doctor's link; who looked and when |
-| `add_doctor` *(write, care)* | give a doctor access; returns the link and the code |
+| `add_doctor` *(write, care)* | give a doctor access and email them the link and, unless you say not to, the code |
 | `update_doctor` *(write, care)* | change details, metrics, days, end or code; give access again |
+| `email_doctor` *(write, care)* | email a doctor their link and your note again |
 | `revoke_doctor` / `remove_doctor` *(write, care)* | end an access; take a doctor off the list |
 
 The connector does what the voice log does, and all of what the Care window

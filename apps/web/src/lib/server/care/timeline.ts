@@ -9,7 +9,7 @@
  *    reports are never selected.
  */
 import "server-only";
-import { and, count, desc, eq, inArray, isNull, max, sql, type SQL } from "drizzle-orm";
+import { and, count, desc, eq, gt, inArray, isNull, lt, max, not, or, sql, type SQL } from "drizzle-orm";
 import type { PgColumn, PgTable } from "drizzle-orm/pg-core";
 import { db } from "@intake/db/client";
 import {
@@ -27,6 +27,7 @@ import {
 import { placeLabel, severityWord } from "@intake/core/journal";
 import type { Period, Timeline, TimelineRow } from "@/lib/care/contract";
 import type { MetricCounts, MetricKey } from "@/lib/care/metrics";
+import { cutsDay } from "@/lib/care/period";
 import { decryptRowFields } from "@/lib/server/field-vault";
 
 /** The most rows one answer holds. The page asks again for older ones. */
@@ -54,12 +55,27 @@ function safeZone(zone: string): string {
   }
 }
 
+/**
+ * An entry saved without a title got the start of its words as one
+ * (`titleFromWords`). Then the words are the title: a cut-off line above the
+ * same text says nothing.
+ */
+function journalTitle(finding: string, words: string): string {
+  const start = finding.match(/^(.*?)(?:…|\.\.\.)$/s)?.[1];
+  return start && words.replace(/\s+/g, " ").startsWith(start) ? words : finding;
+}
+
 /** Milliseconds, `from` included and `to` not. A record dated after now is not shown yet. */
 interface Span {
   from: number;
   to: number;
+  /** Which journal entries that have only a day may be shown (`wholeDays`). */
+  days: SQL | undefined;
+  period: Period;
 }
-const spanOf = (p: Period, now: number, before?: number | null): Span => ({
+const spanOf = (p: Period, days: SQL | undefined, now: number, before?: number | null): Span => ({
+  days,
+  period: p,
   from: p.dataFrom,
   to: Math.min(p.dataTo ?? Infinity, now + 1, before ?? Infinity),
 });
@@ -244,22 +260,44 @@ const readJournal: Reader = async (userId, span, scope) => {
       timezone: t.timezone,
     })
     .from(t)
-    .where(and(live(t, userId), within(t.timestamp, span)))
+    .where(and(live(t, userId), within(t.timestamp, span), span.days))
     .orderBy(desc(t.timestamp))
     .limit(PAGE_ROWS + 1);
-  return rows.map((stored) => {
+  // Checked again on what was read: an entry can change after `wholeDays` looked.
+  const shown = rows.filter((r) => r.timePrecision !== "day" || !cutsDay(span.period, r.timestamp, safeZone(r.timezone)));
+  return shown.map((stored) => {
     const r = decryptRowFields("journalEntries", stored, userId);
     const where = r.places.map(placeLabel).join("; ");
     const strength = r.severity !== null && `${r.severity}/10 ${severityWord(r.severity)}`;
     const words = r.words.trim();
     const about = joined(where, strength);
+    const title = journalTitle(r.finding.trim(), words) || "Entry";
     return row("journal", r, {
-      title: r.finding.trim() || "Entry",
-      detail: [words && words !== r.finding.trim() && `“${words}”`, about].filter(Boolean).join(" "),
+      title,
+      detail: [words && words !== title && `“${words}”`, about].filter(Boolean).join(" "),
       exact: r.timePrecision === "approx" ? "about" : r.timePrecision === "day" ? "day" : "exact",
     });
   });
 };
+
+/**
+ * Leaves out the journal entries that have only a day, when the period starts
+ * or ends in the middle of it. Near a limit only the ones checked here are let
+ * through, so one that arrives later is neither shown nor counted.
+ */
+async function wholeDays(userId: string, period: Period, scope: readonly MetricKey[]): Promise<SQL | undefined> {
+  const limits = [period.dataFrom, period.dataTo].filter((limit) => limit !== null && limit > 0) as number[];
+  if (!period.zone || !limits.length || !scope.includes("journal")) return undefined;
+  const t = journalEntries;
+  // The longest day has 25 hours.
+  const near = and(
+    eq(t.timePrecision, "day"),
+    or(...limits.map((limit) => and(gt(t.timestamp, limit - 90_000_000), lt(t.timestamp, limit + 90_000_000)))),
+  )!;
+  const rows = await db.select({ id: t.id, timestamp: t.timestamp, timezone: t.timezone }).from(t).where(and(live(t, userId), near));
+  const whole = rows.filter((r) => !cutsDay(period, r.timestamp, safeZone(r.timezone))).map((r) => r.id);
+  return whole.length ? or(not(near), inArray(t.id, whole)) : not(near);
+}
 
 const READERS: Reader[] = [
   readIntake,
@@ -344,9 +382,9 @@ async function tallyAll(userId: string, span: Span, scope: ReadonlySet<MetricKey
     ["bp", bloodPressureRecords],
     ["urination", urinationRecords],
     ["defecation", defecationRecords],
-    ["journal", journalEntries],
   ] as const)
     if (scope.has(key)) add(table, within(table.timestamp, span), () => key);
+  if (scope.has("journal")) add(journalEntries, and(within(journalEntries.timestamp, span), span.days), () => "journal");
   if (scope.has("hr")) add(bloodPressureRecords, and(within(bloodPressureRecords.timestamp, span), hasPulse), () => "hr");
   if (scope.has("meds")) add(doseLogs, and(within(doseAt, span), doseLogged), () => "meds");
 
@@ -361,7 +399,7 @@ export async function countRecords(
   scope: readonly MetricKey[],
   now = Date.now(),
 ): Promise<Partial<MetricCounts>> {
-  return (await tallyAll(userId, spanOf(period, now), new Set(scope))).counts;
+  return (await tallyAll(userId, spanOf(period, await wholeDays(userId, period, scope), now), new Set(scope))).counts;
 }
 
 /** The newest rows of the period (or the newest before `before`), oldest first. */
@@ -372,9 +410,10 @@ export async function readTimeline(
   { before, now = Date.now(), pageRows = PAGE_ROWS }: { before?: number | null | undefined; now?: number; pageRows?: number } = {},
 ): Promise<Timeline> {
   const allowed = new Set(scope);
+  const days = await wholeDays(userId, period, scope);
   const [{ counts, newest }, ...parts] = await Promise.all([
-    tallyAll(userId, spanOf(period, now), allowed),
-    ...READERS.map((read) => read(userId, spanOf(period, now, before), allowed)),
+    tallyAll(userId, spanOf(period, days, now), allowed),
+    ...READERS.map((read) => read(userId, spanOf(period, days, now, before), allowed)),
   ] as const);
   const all = (parts as TimelineRow[][]).flat().sort((a, b) => b.at - a.at || a.id.localeCompare(b.id));
   let rows = all.slice(0, pageRows);

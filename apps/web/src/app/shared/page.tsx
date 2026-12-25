@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useSyncExternalStore, type FormEvent } from "react";
+import { CodeInput } from "@/components/care/code-input";
 import { AccessEnded, SharedFrame } from "@/components/shared-record/frame";
 import { SESSION_HOURS, type SignInAnswer } from "@/lib/care/contract";
 import { FAILED, callShared, secretInAddress } from "@/lib/care/shared-api";
@@ -50,6 +51,8 @@ export default function SharedSignInPage() {
     setBusy(false);
     const data = got.ok ? got.data : got.body.status ? (got.body as SignInAnswer) : null;
     setAnswer(data);
+    // Full boxes would take only the last digit of the next try.
+    if (data?.status === "wrong" || data?.status === "locked") setCode("");
     if (!data) setProblem((!got.ok && got.status === 429 && got.body.error) || FAILED);
     else if (data.status !== "sent" && data.status !== "ended") setProblem(explain(data));
   };
@@ -61,7 +64,7 @@ export default function SharedSignInPage() {
       <SharedFrame>
         <div className="sr-in">
           <h2>This link is not complete</h2>
-          <p>Open the link exactly as the patient sent it. If you copied it, check that nothing was cut off at the end.</p>
+          <p>Open the link from the email again. If you copied it, check that nothing was cut off at the end.</p>
         </div>
       </SharedFrame>
     );
@@ -92,19 +95,12 @@ export default function SharedSignInPage() {
             Your email
             <input type="email" autoComplete="email" required maxLength={254} value={email} onChange={(e) => setEmail(e.target.value)} />
           </label>
-          <label className="sr-field">
-            Code
-            <input
-              className="font-mono"
-              autoComplete="off"
-              autoCapitalize="off"
-              spellCheck={false}
-              required
-              maxLength={100}
-              value={code}
-              onChange={(e) => setCode(e.target.value)}
-            />
-          </label>
+          <div className="mb-3">
+            <label htmlFor="shared-code" className="mb-1 block text-sm text-muted-foreground">
+              Code
+            </label>
+            <CodeInput id="shared-code" required value={code} onChange={setCode} />
+          </div>
           <p className="sr-err mb-3" role="alert">
             {problem}
           </p>

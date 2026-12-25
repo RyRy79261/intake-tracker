@@ -30,7 +30,7 @@ export const MCP_READ_TOOL_CONSENT = {
   list_insight_reports: "AI analyses saved in the app",
   list_doctors: "The doctors you gave access: name, email, what they can see and your note to them",
   get_doctor_log: "When each doctor signed in, looked, or typed a wrong code",
-  get_doctor_link: "The link you give a doctor",
+  get_doctor_link: "A doctor's link",
   count_shareable_records: "How many records you have of each metric, to choose what a doctor sees",
   preview_doctor_access: "What a doctor sees, or would see",
 } as const;
@@ -50,8 +50,9 @@ export const MCP_WRITE_TOOL_CONSENT = {
   delete_logged_entry: "Remove a meal or drink that Claude logged (never one you logged)",
   delete_logged_record:
     "Remove a reading, journal entry, extra dose or refill that Claude logged (never one you logged)",
-  add_doctor: "Give a doctor access to your records: the metrics and dates Claude sets up with you",
-  update_doctor: "Change a doctor's details, code, metrics, dates or end date, or give access again",
+  add_doctor: "Give a doctor access to your records, for the metrics and dates Claude sets up with you, and email them the link and the code (the code can be left out)",
+  update_doctor: "Change a doctor's details, code, metrics, dates or end date, or give access again. A new address, a new code or access given again emails them",
+  email_doctor: "Email a doctor their link, with your subject and note, and the code if Claude has it",
   revoke_doctor: "End a doctor's access",
   remove_doctor: "Take a doctor off your list, with the log of when they looked",
 } as const;
@@ -79,6 +80,7 @@ export const CARE_TOOLS: readonly McpToolName[] = [
   "preview_doctor_access",
   "add_doctor",
   "update_doctor",
+  "email_doctor",
   "revoke_doctor",
   "remove_doctor",
 ];

@@ -3,7 +3,7 @@
  * route handlers, the real SQL, the email written to a file. Only the owner's
  * login is stubbed.
  */
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -53,6 +53,7 @@ const routes = {
   doctor: () => import("@/app/api/care/doctors/[id]/route"),
   revoke: () => import("@/app/api/care/doctors/[id]/revoke/route"),
   link: () => import("@/app/api/care/doctors/[id]/link/route"),
+  invite: () => import("@/app/api/care/doctors/[id]/invite/route"),
   log: () => import("@/app/api/care/doctors/[id]/log/route"),
   counts: () => import("@/app/api/care/counts/route"),
   preview: () => import("@/app/api/care/preview/route"),
@@ -63,19 +64,20 @@ const routes = {
   signOut: () => import("@/app/api/shared/sign-out/route"),
 };
 
-const CODE = "4827 1950";
+const CODE = "4827-1950";
 const EMAIL = "doctor@example.com";
 const input = (over: object = {}) => ({
   name: "Dr M. Adler",
   email: EMAIL,
   code: CODE,
+  patientName: "Sam",
   scope: ["weight", "journal"] as MetricKey[],
   dataFrom: START - 24 * HOUR,
   dataTo: null,
   expiresAt: null,
   ...over,
 });
-type Edit = Partial<Omit<ReturnType<typeof input>, "dataTo" | "expiresAt">> & { patientName?: string; emailSubject?: string; note?: string; dataTo?: number | null; expiresAt?: number | null };
+type Edit = Partial<Omit<ReturnType<typeof input>, "dataTo" | "expiresAt">> & { emailCode?: boolean; emailSubject?: string; note?: string; dataTo?: number | null; expiresAt?: number | null };
 
 async function add(over: object = {}): Promise<{ id: string; link: string }> {
   const res = await (await routes.doctors()).POST(request("/api/care/doctors", "POST", input(over)), none);
@@ -90,8 +92,17 @@ async function linkOf(id: string): Promise<string> {
   return link.split("#")[1]!;
 }
 async function edit(id: string, over: Edit = {}): Promise<Response> {
-  const { code: _code, ...rest } = input();
+  const { code: _code, patientName: _name, ...rest } = input();
   return (await routes.doctor()).PUT(request("/x", "PUT", { ...rest, ...over }), withId(id));
+}
+/** Runs `change` in place of the next query for exactly these columns, which then answers `rows`: a change that comes in between. */
+function between(columns: string[], change: () => Promise<unknown>, rows: unknown[]): void {
+  const select = ctx.db.select.bind(ctx.db) as (fields?: object) => unknown;
+  const spy = vi.spyOn(ctx.db, "select").mockImplementation(((fields?: object) => {
+    if (Object.keys(fields ?? {}).join() !== columns.join()) return fields ? select(fields) : select();
+    spy.mockRestore();
+    return { from: () => ({ where: () => change().then(() => rows) }) };
+  }) as never);
 }
 const revoke = async (id: string) => (await routes.revoke()).POST(request("/x", "POST"), withId(id));
 async function list(): Promise<Doctor[]> {
@@ -213,7 +224,7 @@ describe("signing in", () => {
     expect(body.rows.map((r) => r.title).sort()).toEqual(["81.4 kg", "Heart pounding"]);
     expect(body.sessionEndsAt).toBe(Date.now() + 3 * HOUR);
     await read(cookie);
-    expect(await events(id)).toEqual(["viewed", "signed_in", "email_sent", "created"]);
+    expect(await events(id)).toEqual(["viewed", "signed_in", "email_sent", "invited", "created"]);
     expect((await list())[0]).toMatchObject({ name: "Dr M. Adler", email: EMAIL, status: "active", triesLeft: 10, lastSignIn: Date.now() });
   });
 
@@ -231,11 +242,10 @@ describe("signing in", () => {
 
   it("sends the owner's name and note, stored encrypted, and keeps them through an edit that leaves them out", async () => {
     const note = "Palpitations since May.\nPlease look at 12 January.";
-    const { id, link } = await add({ patientName: "Sam  Patient", emailSubject: "My logs\r\nBcc: x@example.com", note: ` ${note.replaceAll("\n", "\r\n")} ` });
+    const { id } = await add({ patientName: "Sam  Patient", emailSubject: "My logs\r\nBcc: x@example.com", note: ` ${note.replaceAll("\n", "\r\n")} ` });
     const stored = async () => (await ctx.db.select().from(schema.shareGrants).where(eq(schema.shareGrants.id, id)))[0]!;
     expect(await stored()).toMatchObject({ patientName: expect.stringMatching(/^f1:/), note: expect.stringMatching(/^f1:/) });
     expect((await list())[0]).toMatchObject({ patientName: "Sam Patient", note });
-    await signIn(link);
     // One line: a subject cannot add a header.
     expect(mails().at(-1)!.subject).toBe("My logs Bcc: x@example.com");
     expect(mails().at(-1)!.text).toContain(`A note from Sam Patient:\n${note}`);
@@ -256,8 +266,129 @@ describe("signing in", () => {
     for (const part of [mail.text, mail.html]) {
       expect(part).toContain(mail.url);
       const words = part.replace(/<[^>]*>/g, " ");
-      expect(words).not.toMatch(/adler|weight|journal|blood|doctor|patient/i);
+      expect(words).not.toMatch(/adler|weight|journal|blood|doctor/i);
     }
+  });
+
+  describe("the email that gives the doctor their link", () => {
+    const invite = async (id: string, code?: string) => (await routes.invite()).POST(request("/x", "POST", { code }), withId(id));
+    const since = (n: number) => mails().slice(n);
+    const count = () => (existsSync(MAIL) ? mails().length : 0);
+    const emailed = async (res: Response) => ((await res.json()) as { emailed: boolean | null }).emailed;
+
+    it("goes out when access is given, with the link that signs them in and without the code", async () => {
+      const before = count();
+      const { id, link } = await add({ patientName: "Sam Patient", note: "For Tuesday." });
+      const sent = since(before);
+      expect(sent).toHaveLength(1);
+      expect(sent[0]).toMatchObject({ to: EMAIL, url: `https://app.test/shared#${link}` });
+      for (const part of [sent[0]!.text, sent[0]!.html]) {
+        expect(part).toContain("For Tuesday.");
+        expect(part).toContain(link);
+        expect(part).not.toMatch(/4827|1950/);
+        expect(part.replace(/<[^>]*>/g, " ")).not.toMatch(/adler|weight|blood|heart/i);
+      }
+      expect(await events(id)).toEqual(["invited", "created"]);
+      expect((await list())[0]!.lastInvite).toBe(Date.now());
+      // It does not use up the doctor's own emails.
+      expect(await signIn(link)).toEqual({ status: "sent" });
+    });
+
+    it("has the code when the owner asks for that, and never one that is not theirs", async () => {
+      const last = () => mails().at(-1)!;
+      const { id } = await add({ emailCode: true });
+      expect(last().text).toContain(`Your code: ${CODE}`);
+      tick(MIN);
+      await invite(id, "48271950");
+      expect(last().text).toContain(`Your code: ${CODE}`);
+      tick(MIN);
+      const before = count();
+      expect((await invite(id, "2204-7719")).status).toBe(400);
+      expect(since(before)).toEqual([]);
+      expect((await list())[0]!.triesLeft).toBe(10);
+      await invite(id);
+      expect(last().text).toContain("It is not in this email.");
+
+      // A new code is emailed, and an address changed without one gets no code.
+      expect(await emailed(await edit(id, { code: "2204-7719", emailCode: true }))).toBe(true);
+      expect(last().text).toContain("Your code: 2204-7719");
+      expect(await emailed(await edit(id, { note: "Words", emailCode: true }))).toBeNull();
+      expect(await emailed(await edit(id, { email: "new@example.com", emailCode: true }))).toBe(true);
+      expect(last().text).toContain("It is not in this email.");
+      const [row] = await ctx.db.select().from(schema.shareGrants).where(eq(schema.shareGrants.id, id));
+      expect(JSON.stringify(row)).not.toMatch(/2204/);
+    });
+
+    it("never takes the code to an address it was not meant for", async () => {
+      const { id } = await add({ emailCode: true });
+      tick(MIN);
+      const before = count();
+      // The address changes, without the code, while a resend with the code is on its way.
+      between(["n", "last"], () => edit(id, { email: "shared@example.com", emailCode: false }), [{ n: 0, last: null }]);
+      expect(await emailed(await invite(id, CODE))).toBe(false);
+      expect(since(before).map((m) => m.to)).toEqual(["shared@example.com"]);
+      expect(since(before)[0]!.text).not.toContain(CODE);
+    });
+
+    it("counts as sent when only the log could not be written", async () => {
+      const { id } = await add();
+      tick(MIN);
+      const before = count();
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      vi.spyOn(ctx.db, "insert").mockImplementationOnce(() => {
+        throw new Error("down");
+      });
+      expect(await emailed(await invite(id))).toBe(true);
+      expect(since(before)).toHaveLength(1);
+      expect(await events(id)).toEqual(["invited", "created"]);
+    });
+
+    it("goes out again only when someone gets access they did not have", async () => {
+      const { id } = await add({ expiresAt: START + HOUR });
+      const before = count();
+      expect(await emailed(await edit(id, { note: "New words", expiresAt: START + 2 * HOUR }))).toBeNull();
+      expect(await emailed(await edit(id, { code: "2204-7719", expiresAt: START + 2 * HOUR }))).toBeNull();
+      expect(since(before)).toEqual([]);
+      expect(await emailed(await edit(id, { email: "new@example.com", expiresAt: START + 2 * HOUR }))).toBe(true);
+      expect(since(before).map((m) => m.to)).toEqual(["new@example.com"]);
+      tick(3 * HOUR);
+      expect(await emailed(await edit(id, { email: "new@example.com", expiresAt: null }))).toBe(true);
+      await revoke(id);
+      expect((await invite(id)).status).toBe(409);
+      expect(await emailed(await edit(id, { email: "new@example.com", code: "6418-2973" }))).toBe(true);
+      expect(since(before)).toHaveLength(3);
+      expect(since(before)[2]!.url).toBe(`https://app.test/shared#${await linkOf(id)}`);
+      expect(since(before)[2]!.url).not.toBe(since(before)[1]!.url);
+    });
+
+    it("is sent again when the owner asks, once a minute and ten times a day", async () => {
+      const { id } = await add();
+      expect((await invite(id)).status).toBe(409);
+      for (let i = 1; i < 10; i++) {
+        tick(MIN);
+        expect(await emailed(await invite(id))).toBe(true);
+      }
+      tick(MIN);
+      expect((await invite(id)).status).toBe(409);
+      tick(24 * HOUR);
+      expect((await invite(id)).status).toBe(200);
+      owner = OTHER;
+      expect((await invite(id)).status).toBe(404);
+    });
+
+    it("keeps the access when the email fails, and says so", async () => {
+      vi.stubEnv("CARE_MAIL_CAPTURE_FILE", "");
+      vi.stubEnv("RESEND_API_KEY", "");
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      const res = await (await routes.doctors()).POST(request("/x", "POST", input()), none);
+      vi.stubEnv("CARE_MAIL_CAPTURE_FILE", MAIL);
+      expect(res.status).toBe(201);
+      const { id, emailed: went } = (await res.json()) as { id: string; emailed: boolean };
+      expect(went).toBe(false);
+      expect((await list())[0]).toMatchObject({ id, status: "active", lastInvite: null });
+      // Nothing went out, so there is no minute to wait.
+      expect(await emailed(await invite(id))).toBe(true);
+    });
   });
 
   it("never says whether the email or the code was wrong", async () => {
@@ -268,7 +399,7 @@ describe("signing in", () => {
     // A right answer does not hand the tries back.
     expect(await signIn(link)).toEqual({ status: "sent" });
     expect((await list())[0]!.triesLeft).toBe(8);
-    expect(await events(id)).toEqual(["email_sent", "wrong_code", "wrong_code", "created"]);
+    expect(await events(id)).toEqual(["email_sent", "wrong_code", "wrong_code", "invited", "created"]);
   });
 
   it("locks after ten wrong tries, for good, until there is a new code", async () => {
@@ -278,9 +409,9 @@ describe("signing in", () => {
     tick(30 * 24 * HOUR);
     expect(await signIn(link)).toEqual({ status: "locked" });
     expect((await list())[0]!.status).toBe("locked");
-    expect((await edit(id, { code: "river 22" })).status).toBe(200);
+    expect((await edit(id, { code: "2204-7719" })).status).toBe(200);
     expect(await signIn(link)).toEqual({ status: "wrong", triesLeft: 9 });
-    expect(await signIn(link, "RIVER22")).toEqual({ status: "sent" });
+    expect(await signIn(link, "2204 7719")).toEqual({ status: "sent" });
   });
 
   it("gives no more than ten tries to many requests at once", async () => {
@@ -348,10 +479,10 @@ describe("the emailed link", () => {
     expect((await open(first)).status).toBe("used");
     await signIn(link);
     tick(1000);
-    await edit(id, { code: "another1" });
+    await edit(id, { code: "7025-3386" });
     expect((await open(lastToken())).status).toBe("used");
     tick(1000);
-    await signIn(link, "another1");
+    await signIn(link, "7025-3386");
     await revoke(id);
     expect((await open(lastToken())).status).toBe("ended");
   });
@@ -373,7 +504,7 @@ describe("a session", () => {
     const cases: [string, (id: string, link: string) => Promise<unknown>][] = [
       ["ended", (id) => revoke(id)],
       ["ended", async (id) => { await edit(id, { expiresAt: Date.now() + MIN }); tick(MIN); }],
-      ["signed_out", (id) => edit(id, { code: "brandnew1" })],
+      ["signed_out", (id) => edit(id, { code: "5309-1174" })],
       ["signed_out", (id) => edit(id, { email: "colleague@example.com" })],
       ["signed_out", async (_id, link) => { for (let i = 0; i < 10; i++) await signIn(link, "nope00"); }],
     ];
@@ -437,12 +568,12 @@ describe("a session", () => {
   it("does not outlive a new code that is set while a sign-in is running, whatever the clocks say", async () => {
     const { requestSignIn, openLink } = await import("@/lib/server/care/sign-in");
     const { id, link } = await add();
-    await edit(id, { code: "brandnew1" });
+    await edit(id, { code: "5309-1174" });
     // The code is right again, but this request read the access before the next change.
     const later = Date.now() + 5000;
-    expect(await requestSignIn({ link, email: EMAIL, code: "brandnew1" }, "https://app.test", later)).toEqual({ status: "sent" });
+    expect(await requestSignIn({ link, email: EMAIL, code: "5309-1174" }, "https://app.test", later)).toEqual({ status: "sent" });
     const token = lastToken();
-    await edit(id, { code: "brandnew2" });
+    await edit(id, { code: "8146-2057" });
     expect((await openLink(token, later + 1)).answer).toEqual({ status: "used" });
   });
 
@@ -552,6 +683,49 @@ describe("what a doctor reads", () => {
     expect(seen).toHaveLength(30);
   });
 
+  it("does not put a cut-off title above the whole text", async () => {
+    const { titleFromWords } = await import("@intake/core/journal");
+    const words = "Walked up four flights of stairs\nand had to stop twice for breath";
+    const entry = (id: string, finding: string, timestamp: number) => ({
+      id, userId: owner, words, finding, kind: "event" as const, places: ["chest"], severity: null, timePrecision: "exact" as const, timestamp, ...sync(START),
+    });
+    await ctx.db.insert(schema.journalEntries).values([
+      entry("cut", titleFromWords(words), START - 3 * MIN),
+      entry("own", "Out of breath", START - 2 * MIN),
+      entry("dots", "Still going…", START - MIN),
+    ]);
+    const { link } = await add({ scope: ["journal"] });
+    const { body } = await read(await enter(link));
+    expect(body.rows.map((r) => [r.title, r.detail])).toEqual([
+      [words, "Chest"],
+      ["Out of breath", `“${words}” Chest`],
+      ["Still going…", `“${words}” Chest`],
+    ]);
+  });
+
+  it("leaves out a day's entry that arrives while the record is being read", async () => {
+    const entry = { id: "late", userId: owner, words: "Late", finding: "Late", kind: "event" as const, places: [], severity: null, timePrecision: "day" as const, timestamp: START - HOUR, ...sync(START) };
+    const { link } = await add({ scope: ["journal"], dataTo: START - MIN, zone: "Europe/Berlin" });
+    const cookie = await enter(link);
+    between(["id", "timestamp", "timezone"], () => ctx.db.insert(schema.journalEntries).values(entry), []);
+    for (let i = 0; i < 2; i++) expect((await read(cookie)).body).toMatchObject({ rows: [], counts: { journal: 0 }, dataUpTo: null });
+    expect(await ctx.db.select().from(schema.journalEntries)).toHaveLength(1);
+  });
+
+  it("gives nothing more when the page's own request asks for more", async () => {
+    await seedAll(owner, START - HOUR);
+    await ctx.db.insert(schema.weightRecords).values({ id: "old", userId: owner, weight: 70, timestamp: START - 48 * HOUR, ...sync(START - HOUR) });
+    const { link } = await add({ scope: ["weight"] });
+    const cookie = await enter(link);
+    const asked = `scope=journal&scope=bp&metrics=journal&dataFrom=0&dataTo=&ownerId=${OTHER}`;
+    for (const query of [asked, `${asked}&before=${START - 24 * HOUR}`]) {
+      const res = await (await routes.record()).GET(request(`/api/shared/record?${query}`, "GET", undefined, cookie));
+      const body = (await res.json()) as SharedRecord;
+      expect(body.rows.map((r) => r.id)).toEqual(query === asked ? [`weight-${owner}-weight`] : []);
+      expect(body.counts).toEqual({ weight: 1 });
+    }
+  });
+
   it("survives a journal entry that no longer decrypts", async () => {
     await seedAll(owner, START - HOUR);
     await ctx.db.update(schema.journalEntries).set({ words: "f1:AAAA:AAAA:AAAA" }).where(eq(schema.journalEntries.id, `${owner}-j`));
@@ -598,11 +772,18 @@ describe("the owner's side", () => {
 
   it("turns away an end date that has passed, an empty filter, a short code and a period that ends first", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
-    for (const over of [{ expiresAt: START }, { scope: [] }, { scope: ["notes"] }, { code: "a-b-c-1" }, { email: "x" }, { dataTo: 5, dataFrom: 5 }]) {
+    for (const over of [{ expiresAt: START }, { scope: [] }, { scope: ["notes"] }, { code: "a-b-c-1" }, { code: "1111-1111" }, { code: "12345678" }, { patientName: " " }, { email: "x" }, { dataTo: 5, dataFrom: 5 }]) {
       const res = await (await routes.doctors()).POST(request("/x", "POST", input(over)), none);
       expect(res.status, JSON.stringify(over)).toBe(400);
     }
     expect(await list()).toEqual([]);
+
+    const { id, link } = await add();
+    const weak = await edit(id, { code: "11223344" });
+    expect(weak.status).toBe(400);
+    expect(((await weak.json()) as { error: string }).error).toContain("too easy to guess");
+    // The old code still works.
+    expect(await signIn(link)).toEqual({ status: "sent" });
   });
 
   it("loses everything with the account, and with the cloud copy", async () => {

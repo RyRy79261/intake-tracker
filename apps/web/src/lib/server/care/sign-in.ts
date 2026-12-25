@@ -101,7 +101,7 @@ async function sendLink(grant: Grant, to: string, origin: string, now: number): 
   const token = newToken();
   const tokenHash = hashToken(token);
   await db.insert(shareLinks).values({ tokenHash, grantId, round, expiresAt: now + EMAIL_LINK_MS, createdAt: now });
-  const ok = await sendSignInEmail({ to, url: `${origin}/shared/open#${token}`, ...ownWords(grant) }, tokenHash);
+  const ok = await sendSignInEmail({ to, url: `${origin}/shared/open#${token}`, patientName: ownWords(grant).patientName }, tokenHash);
   if (!ok) {
     await db.delete(shareLinks).where(eq(shareLinks.tokenHash, tokenHash));
     await db.update(shareGrants).set({ lastEmailAt: null }).where(eq(shareGrants.id, grantId));
@@ -146,6 +146,7 @@ export interface ShareSession {
   scope: MetricKey[];
   dataFrom: number;
   dataTo: number | null;
+  zone: string | null;
   sessionEndsAt: number;
 }
 
@@ -173,6 +174,7 @@ export async function checkSession(
       scope: g.scope.filter(isMetricKey),
       dataFrom: g.dataFrom,
       dataTo: g.dataTo,
+      zone: g.zone,
       sessionEndsAt: Math.min(s.expiresAt, g.expiresAt ?? Infinity),
     },
   };

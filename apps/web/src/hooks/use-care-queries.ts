@@ -2,7 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiFetch } from "@/lib/api-fetch";
-import type { DoctorList, EditDoctor, LogItem, NewDoctor, Period, Timeline } from "@/lib/care/contract";
+import type { DoctorList, EditDoctor, LogItem, NewDoctor, Period, SavedDoctor, Timeline } from "@/lib/care/contract";
 import type { MetricCounts, MetricKey } from "@/lib/care/metrics";
 
 /**
@@ -40,14 +40,15 @@ function useDoctorChange<V, T>(change: (input: V) => Promise<T>) {
   });
 }
 
-/** Adds a doctor, or changes one when there is an id. Gives back the id. */
+/** Adds a doctor, or changes one when there is an id. Says whether the doctor was emailed. */
 export function useSaveDoctor() {
   return useDoctorChange(async ({ id, ...input }: EditDoctor & { id?: string | undefined; code?: NewDoctor["code"] | undefined }) => {
-    if (!id) return (await call<{ id: string }>("doctors", "POST", input)).id;
-    await call(`doctors/${id}`, "PUT", input);
-    return id;
+    return id ? call<SavedDoctor>(`doctors/${id}`, "PUT", input) : call<SavedDoctor>("doctors", "POST", input);
   });
 }
+/** Emails the doctor their link again, with the code if it is given. */
+export const useInviteDoctor = () =>
+  useDoctorChange(({ id, code }: { id: string; code?: string | undefined }) => call<SavedDoctor>(`doctors/${id}/invite`, "POST", { code }));
 export const useRevokeDoctor = () => useDoctorChange((id: string) => call(`doctors/${id}/revoke`, "POST"));
 export const useRemoveDoctor = () => useDoctorChange((id: string) => call(`doctors/${id}`, "DELETE"));
 
@@ -61,7 +62,7 @@ export function useDoctorLog(id: string) {
 /** Records per metric in a period, as the server has them. */
 export function useCareCounts(period: Period) {
   return useQuery({
-    queryKey: ["care", "counts", period.dataFrom, period.dataTo],
+    queryKey: ["care", "counts", period.dataFrom, period.dataTo, period.zone],
     queryFn: async () => (await call<{ counts: MetricCounts }>("counts", "POST", { ...period })).counts,
     staleTime: 30_000,
     placeholderData: (was) => was,
@@ -71,4 +72,4 @@ export function useCareCounts(period: Period) {
 
 /** One page of what a doctor with this access would see. */
 export const previewPage = (period: Period, scope: readonly MetricKey[], before: number | null): Promise<Timeline> =>
-  call<Timeline>("preview", "POST", { dataFrom: period.dataFrom, dataTo: period.dataTo, scope, before });
+  call<Timeline>("preview", "POST", { dataFrom: period.dataFrom, dataTo: period.dataTo, zone: period.zone, scope, before });

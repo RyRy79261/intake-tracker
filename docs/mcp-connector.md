@@ -395,20 +395,34 @@ everything the Care window does. They call the same functions and schemas as
 | `preview_doctor_access` | Preview as doctor | read |
 | `add_doctor` | Give access | write |
 | `update_doctor` | Edit, Set a new code, Give access again | write |
+| `email_doctor` | Send the email again | write |
 | `revoke_doctor` / `remove_doctor` | Revoke access / Remove | write |
 
 - **Scope:** all need `intake-tracker:care`. If the journal is among the
   metrics, `intake-tracker:journal` too: otherwise a connection without it
   could share the journal with an address it reads.
-- **Days, not instants:** `logs_from`, `logs_to` and `access_ends` are calendar
-  days in the user's zone, last day included. `null` is no limit; left out of
-  `update_doctor` keeps the exact old moment. `logs_from` must always be given
+- **Days, or days with a time:** `logs_from`, `logs_to` and `access_ends` are calendar
+  days in the user's zone, last day included, or a day with a time
+  (`2027-01-12T08:00`): the doctor sees what was logged before the end time. The
+  zone is saved with them, and stays while one of the log limits does: a time given
+  in another `timezone` is the same moment, written in the saved zone. `null` is no limit; left out of
+  `update_doctor` keeps the exact old moment. A journal entry with only a day is
+  left out when a time cuts through that day. `logs_from` must always be given
   to `add_doctor`, so "everything" is never the result of forgetting it.
 - **Refusals** come back as `{ ok: false, message }`.
 - **Retries:** an address already on the list is refused unless
   `allow_same_email` is set, so a repeated call gives no second access.
-- **The code** is returned once, by the call that set it. The descriptions say
-  to hand it over apart from the link.
+- **Email:** giving access, giving it again and a new address email the doctor
+  at once (`emailed` in the answer; null when a change sends nothing).
+- **The code** is returned once, by the call that set it, and goes in that
+  email unless `email_code` is false (a shared inbox). A new code is emailed
+  too. `email_doctor` puts it in again when it gets the current `code`.
+  `code_emailed` says whether it went out. One that is
+  easy to guess (`isWeakCode` in `lib/care/contract.ts`) comes back as
+  `ok: false`, from the app too.
+- **`patient_name`** left out is the name in the user's account
+  (`neon_auth."user"`). With none there, `add_doctor` is refused: nothing
+  guesses it.
 - **Hostile text:** Claude may read the address from an email. See Doctor
   access in `SECURITY.md`.
 

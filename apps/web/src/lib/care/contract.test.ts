@@ -1,19 +1,21 @@
 import { describe, expect, it } from "vitest";
-import { CodeSchema, NewDoctorSchema, normalCode } from "@/lib/care/contract";
+import { CodeSchema, NewDoctorSchema, normalCode, showCode } from "@/lib/care/contract";
 import { metricNames } from "@/lib/care/metrics";
 
 describe("the code", () => {
   it("ignores capitals, spaces and every kind of dash", () => {
     for (const code of ["River 22", "river-22", "RIVER–22", " r i v e r 2 2 "]) expect(normalCode(code)).toBe("river22");
   });
-  it("needs six letters or digits, in any script", () => {
-    for (const ok of ["4827 1950", "river2", "größe1", "код123"]) expect(CodeSchema.safeParse(ok).success, ok).toBe(true);
-    for (const bad of ["", "12345", "1-2-3-4-5", "abc!def", "a".repeat(65)]) expect(CodeSchema.safeParse(bad).success, bad).toBe(false);
+  it("has eight digits, with or without the dash", () => {
+    for (const ok of ["4827 1950", "4827-1950", "48271950"]) expect(CodeSchema.safeParse(ok).success, ok).toBe(true);
+    for (const bad of ["", "4827195", "482719501", "river 22", "4827_1950"]) expect(CodeSchema.safeParse(bad).success, bad).toBe(false);
+    expect(showCode("48271950")).toBe("4827-1950");
+    expect(showCode("4827 1950")).toBe("4827-1950");
   });
 });
 
 describe("a new doctor", () => {
-  const ok = { name: " Dr A ", email: " a@example.com ", code: "482719", scope: ["journal", "water", "journal"], dataFrom: 0, dataTo: null, expiresAt: null };
+  const ok = { name: " Dr A ", email: " a@example.com ", code: "48271950", scope: ["journal", "water", "journal"], dataFrom: 0, dataTo: null, expiresAt: null };
   it("is trimmed and put in the app's order", () => {
     expect(NewDoctorSchema.parse(ok)).toMatchObject({ name: "Dr A", email: "a@example.com", scope: ["water", "journal"] });
   });

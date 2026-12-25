@@ -12,6 +12,7 @@ import { Client } from "@modelcontextprotocol/client";
 import { NextRequest } from "next/server";
 import { setupTestDb, type TestDbContext } from "@/__tests__/helpers/test-db";
 import * as schema from "@intake/db/schema";
+import { eq } from "drizzle-orm";
 import type { SharedRecord, SignInAnswer } from "@/lib/care/contract";
 
 let ctx: TestDbContext;
@@ -90,7 +91,7 @@ async function weigh(userId: string, id: string, at: number, weight: number) {
   });
 }
 
-const DOCTOR = { name: "Dr M. Adler", email: "adler@example.com", metrics: ["weight"], logs_from: "2027-01-12", timezone: ZONE };
+const DOCTOR = { name: "Dr M. Adler", email: "adler@example.com", metrics: ["weight"], patient_name: "Sam Patient", logs_from: "2027-01-12", timezone: ZONE };
 
 let claude: Awaited<ReturnType<typeof connect>>;
 
@@ -112,7 +113,7 @@ afterAll(async () => {
 });
 beforeEach(async () => {
   vi.useFakeTimers({ toFake: ["Date"], now: NOW });
-  await ctx.pool.query("TRUNCATE care_contacts, weight_records, mcp_audit_log CASCADE");
+  await ctx.pool.query("TRUNCATE care_contacts, weight_records, journal_entries, mcp_audit_log CASCADE");
   claude = await connect(ctx.testUserId);
   // Berlin days: 11 January 23:30, 12 January 00:30, 14 January 23:30.
   await weigh(ctx.testUserId, "w1", Date.UTC(2027, 0, 11, 22, 30), 80.1);
@@ -125,7 +126,7 @@ describe("Claude sets up a doctor", () => {
   it("adds one who can then sign in, and sees only the chosen days", async () => {
     expect(await claude("count_shareable_records", { logs_from: "2027-01-12", timezone: ZONE })).toMatchObject({ records: { weight: 2, bp: 0 } });
     const note = "Three days of Holter from 12 January.";
-    const saved = await claude<Saved>("add_doctor", { ...DOCTOR, logs_to: "2027-01-14", access_ends: "2027-01-31", patient_name: "Sam Patient", note });
+    const saved = await claude<Saved>("add_doctor", { ...DOCTOR, logs_to: "2027-01-14", access_ends: "2027-01-31", note });
     expect(saved).toMatchObject({
       ok: true,
       doctor: {
@@ -133,20 +134,27 @@ describe("Claude sets up a doctor", () => {
         access_ends: "2027-01-31", patient_name: "Sam Patient", email_subject: "Patient Sam Patient - intake data for EKG insights", note, last_sign_in: null,
       },
       records: { weight: 2 },
+      emailed: true,
       email_ready: true,
     });
-    expect(saved.code).toMatch(/^\d{4} \d{4}$/);
+    // The doctor already has the link, the note the last day and the code.
+    const mail = mails().at(-1)!;
+    expect(mail).toMatchObject({ to: "adler@example.com", url: saved.link, subject: "Patient Sam Patient - intake data for EKG insights" });
+    expect(mail.text).toContain(note);
+    expect(mail.text).toMatch(/Works until: The end of 31 Jan 2027/);
+    expect(mail.text).toContain(`Your code: ${saved.code}`);
+    expect(saved.code_emailed).toBe(true);
+    expect(saved.code).toMatch(/^\d{4}-\d{4}$/);
     expect(saved.link).toMatch(/\/shared#[\w-]{43}$/);
 
     const read = await openRecord(saved.link, "adler@example.com", saved.code);
-    expect(mails().at(-1)).toMatchObject({ to: "adler@example.com", text: expect.stringContaining(note) });
     const { body } = await read();
     expect(body.rows.map((r) => r.title)).toEqual(["80.2 kg", "80.3 kg"]);
 
     const id = saved.doctor.doctor_id;
     expect(await claude("get_doctor_link", { doctor_id: id })).toMatchObject({ link: saved.link, status: "active" });
     const log = await claude<Json & { events: { event: string }[] }>("get_doctor_log", { doctor_id: id });
-    expect(log.events.map((e) => e.event)).toEqual(["viewed", "signed_in", "email_sent", "created"]);
+    expect(log.events.map((e) => e.event)).toEqual(["viewed", "signed_in", "email_sent", "invited", "created"]);
     // What Claude is shown is what the doctor got.
     const seen = await claude<Json & { entries: { title: string }[] }>("preview_doctor_access", { doctor_id: id });
     expect(seen.entries.map((e) => e.title)).toEqual(body.rows.map((r) => r.title));
@@ -163,6 +171,7 @@ describe("Claude sets up a doctor", () => {
     const changed = await claude<Saved>("update_doctor", { doctor_id: id, logs_to: null, timezone: "Asia/Tokyo" });
     expect(changed).toMatchObject({ ok: true, doctor: { name: DOCTOR.name, note: "Hello", logs_to: null, access_ends: null }, records: { weight: 2 } });
     expect(changed.code).toBeUndefined();
+    expect(changed).toMatchObject({ emailed: null, code_emailed: false });
     expect((await read()).body).toMatchObject({ dataFrom: Date.UTC(2027, 0, 11, 23), dataTo: null });
     expect((await read()).body.rows).toHaveLength(2);
     expect(await claude("update_doctor", { doctor_id: id, note: "" })).toMatchObject({ doctor: { note: "" } });
@@ -175,7 +184,7 @@ describe("Claude sets up a doctor", () => {
     // Between the note's read and its write, another call takes blood pressure away.
     const spy = vi.spyOn(doctors, "editDoctor").mockImplementationOnce(async (...args) => {
       await edit(ctx.testUserId, doctor.doctor_id, { scope: ["weight"], dataFrom: Date.UTC(2027, 0, 14, 23) });
-      await edit(...args);
+      return edit(...args);
     });
     const saved = await claude<Saved>("update_doctor", { doctor_id: doctor.doctor_id, note: "Hello" });
     expect(spy).toHaveBeenCalled();
@@ -194,8 +203,27 @@ describe("Claude sets up a doctor", () => {
     const again = await claude<Saved>("update_doctor", { doctor_id: id, make_new_code: true });
     expect(again.doctor.status).toBe("active");
     expect(again.link).not.toBe(saved.link);
+    expect(again.emailed).toBe(true);
+    expect(mails().at(-1)!).toMatchObject({ url: again.link, text: expect.stringContaining(`Your code: ${again.code}`) });
+    expect(await claude("email_doctor", { doctor_id: id })).toMatchObject({ ok: false, message: expect.stringContaining("just now") });
+    vi.setSystemTime(NOW + 61_000);
+    expect(await claude("email_doctor", { doctor_id: id })).toEqual({ ok: true, doctor_id: id, emailed: true, code_emailed: false });
+    vi.setSystemTime(NOW + 122_000);
+    expect(await claude("email_doctor", { doctor_id: id, code: "2204-7719" })).toMatchObject({ ok: false, message: expect.stringContaining("not the code") });
+    expect(await claude("email_doctor", { doctor_id: id, code: again.code })).toMatchObject({ emailed: true, code_emailed: true });
     expect(await signIn(saved.link, DOCTOR.email, again.code)).toEqual({ status: "ended" });
     expect(await signIn(again.link, DOCTOR.email, again.code)).toEqual({ status: "sent" });
+  });
+
+  it("leaves the code out of the email for a shared inbox", async () => {
+    const saved = await claude<Saved>("add_doctor", { ...DOCTOR, email_code: false });
+    expect(saved).toMatchObject({ emailed: true, code_emailed: false });
+    expect(mails().at(-1)!.text).not.toContain(saved.code);
+    const sent = mails().length;
+    const changed = await claude<Saved>("update_doctor", { doctor_id: saved.doctor.doctor_id, make_new_code: true, email_code: false });
+    expect(changed).toMatchObject({ emailed: null, code_emailed: false });
+    expect(mails()).toHaveLength(sent);
+    expect(await claude("update_doctor", { doctor_id: saved.doctor.doctor_id, make_new_code: true })).toMatchObject({ emailed: true, code_emailed: true });
   });
 
   it("removes a doctor with their log", async () => {
@@ -203,6 +231,108 @@ describe("Claude sets up a doctor", () => {
     expect(await claude("remove_doctor", { doctor_id: doctor.doctor_id })).toEqual({ ok: true, removed: DOCTOR.name });
     expect(await claude("list_doctors")).toMatchObject({ doctors: [] });
     expect((await ctx.db.select().from(schema.shareLog))).toHaveLength(0);
+  });
+
+  it("refuses a code that is easy to guess, for a new doctor and for a change", async () => {
+    const refused = { ok: false, message: expect.stringContaining("too easy to guess") };
+    for (const code of ["11111111", "12345678", "48204820"]) expect(await claude("add_doctor", { ...DOCTOR, code }), code).toEqual(refused);
+    expect(await claude("list_doctors")).toMatchObject({ doctors: [] });
+    const { doctor, link, code } = await claude<Saved>("add_doctor", DOCTOR);
+    expect(await claude("update_doctor", { doctor_id: doctor.doctor_id, name: "Changed", code: "7777 7777" })).toEqual(refused);
+    expect(await claude("list_doctors")).toMatchObject({ doctors: [{ name: DOCTOR.name }] });
+    expect(await signIn(link, DOCTOR.email, code)).toEqual({ status: "sent" });
+  });
+
+  it("uses the name in the account when none is given, and asks when there is none", async () => {
+    const { patient_name: _given, ...unnamed } = DOCTOR;
+    const asks = { ok: false, message: expect.stringContaining("patient_name") };
+    const nameIs = (name: string) =>
+      ctx.pool.query('INSERT INTO neon_auth."user" (id, name) VALUES ($1, $2) ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name', [ctx.testUserId, name]);
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    // The sign-in service's table is not there, then has no such person, then only their address.
+    expect(await claude("add_doctor", unnamed)).toEqual(asks);
+    await ctx.pool.query('CREATE TABLE neon_auth."user" (id text PRIMARY KEY, name text NOT NULL)');
+    try {
+      expect(await claude("add_doctor", unnamed)).toEqual(asks);
+      await nameIs("sam@example.com");
+      expect(await claude("add_doctor", unnamed)).toEqual(asks);
+      expect(await claude("list_doctors")).toMatchObject({ doctors: [] });
+
+      await nameIs("Alex  Account");
+      const { doctor } = await claude<Saved>("add_doctor", unnamed);
+      expect(doctor.patient_name).toBe("Alex Account");
+      expect(mails().at(-1)!.subject).toBe("Patient Alex Account - intake data for EKG insights");
+      expect((await claude<Saved>("add_doctor", { ...DOCTOR, email: "b@example.com" })).doctor.patient_name).toBe("Sam Patient");
+
+      // An access from before names were needed: emailed with the account's, or not at all.
+      const { shareGrants } = schema;
+      await ctx.db.update(shareGrants).set({ patientName: "" }).where(eq(shareGrants.id, doctor.doctor_id));
+      vi.setSystemTime(NOW + 61_000);
+      expect(await claude("email_doctor", { doctor_id: doctor.doctor_id })).toMatchObject({ emailed: true });
+      expect(mails().at(-1)!.subject).toContain("Alex Account");
+      await nameIs("");
+      vi.setSystemTime(NOW + 130_000);
+      expect(await claude("email_doctor", { doctor_id: doctor.doctor_id })).toEqual(asks);
+      expect(await claude("update_doctor", { doctor_id: doctor.doctor_id, email: "c@example.com" })).toEqual(asks);
+      // Showing less never waits for a name.
+      expect(await claude("update_doctor", { doctor_id: doctor.doctor_id, logs_to: "2027-01-12" })).toMatchObject({ ok: true, emailed: null });
+    } finally {
+      await ctx.pool.query('DROP TABLE neon_auth."user"');
+    }
+  });
+
+  it("starts and ends the days at midnight where the user is, to the millisecond", async () => {
+    await ctx.pool.query("TRUNCATE weight_records");
+    // New York is five hours behind UTC: 12 January is from 05:00 UTC to 05:00 UTC the next day.
+    const [start, end] = [Date.UTC(2027, 0, 12, 5), Date.UTC(2027, 0, 13, 5)];
+    for (const [id, at] of [["n1", start - 1], ["n2", start], ["n3", end - 1], ["n4", end]] as const) await weigh(ctx.testUserId, id, at, 80);
+    const days = { logs_from: "2027-01-12", logs_to: "2027-01-12", timezone: "America/New_York" };
+    const saved = await claude<Saved>("add_doctor", { ...DOCTOR, ...days });
+    expect(saved.records).toEqual({ weight: 2 });
+    const { body } = await (await openRecord(saved.link, DOCTOR.email, saved.code))();
+    expect(body.rows.map((r) => r.id)).toEqual(["weight-n2", "weight-n3"]);
+    expect(body.counts).toEqual({ weight: 2 });
+    expect((await claude<Saved>("count_shareable_records", days)).records.weight).toBe(2);
+  });
+
+  it("shares up to a time, and stops at another", async () => {
+    // Weights at 11:59, 12:00 on 14 January in Berlin, besides the 00:30 of 12 January and 23:30 of the 14th.
+    await weigh(ctx.testUserId, "t1", Date.UTC(2027, 0, 14, 10, 59), 81);
+    await weigh(ctx.testUserId, "t2", Date.UTC(2027, 0, 14, 11), 82);
+    const entry = (id: string, day: number, timePrecision: "day" | "approx") => ({
+      id, userId: ctx.testUserId, words: id, finding: id, kind: "event" as const, places: [], severity: null, timePrecision,
+      timestamp: Date.UTC(2027, 0, day, 8), createdAt: NOW, updatedAt: NOW, deletedAt: null, deviceId: "d", timezone: ZONE, serverUpdatedAt: NOW,
+    });
+    await ctx.db.insert(schema.journalEntries).values([entry("13th", 13, "day"), entry("14th", 14, "day"), entry("About", 14, "approx")]);
+    const limits = { logs_from: "2027-01-12T08:00", logs_to: "2027-01-14T12:00" };
+    const saved = await claude<Saved>("add_doctor", { ...DOCTOR, ...limits, metrics: ["weight", "journal"], access_ends: "2027-01-15T14:00" });
+    expect(saved.doctor).toMatchObject({ ...limits, access_ends: "2027-01-15T14:00", timezone: ZONE });
+    // Nobody knows whether the entry of the 14th was before noon.
+    expect(saved.records).toEqual({ weight: 1, journal: 2 });
+    expect(mails().at(-1)!.text).toContain("Works until: 15 Jan 2027, 14:00 (Europe/Berlin time)");
+    const read = await openRecord(saved.link, DOCTOR.email, saved.code);
+    const { body } = await read();
+    expect(body.rows.map((r) => r.id)).toEqual(["journal-13th", "journal-About", "weight-t1"]);
+    expect(body).toMatchObject({ counts: { weight: 1, journal: 2 }, zone: ZONE, sessionEndsAt: Date.UTC(2027, 0, 15, 13) });
+
+    // From another place: the times given before keep their moment and their zone.
+    const id = saved.doctor.doctor_id;
+    await claude("update_doctor", { doctor_id: id, name: "Dr A", timezone: "America/New_York" });
+    expect(await claude("list_doctors", { timezone: "America/New_York" })).toMatchObject({ doctors: [{ ...limits, timezone: ZONE }] });
+    expect(await claude("update_doctor", { doctor_id: id, logs_to: "2027-01-14T12:01" })).toMatchObject({ doctor: { logs_to: "2027-01-14T12:01", timezone: ZONE }, records: { weight: 2 } });
+    // Johannesburg is an hour ahead of Berlin. A limit that stays keeps its zone, or 23:00 could turn into midnight.
+    await claude("update_doctor", { doctor_id: id, logs_to: "2027-01-14T23:00" });
+    const south = { doctor_id: id, timezone: "Africa/Johannesburg" };
+    expect(await claude("update_doctor", { ...south, access_ends: "2027-01-15T15:00" })).toMatchObject({
+      doctor: { logs_to: "2027-01-14T23:00", access_ends: "2027-01-15T14:00", timezone: ZONE }, records: { journal: 2 },
+    });
+    expect(await claude("update_doctor", { ...south, logs_from: "2027-01-12T09:00" })).toMatchObject({ doctor: { ...limits, logs_to: "2027-01-14T23:00", timezone: ZONE }, records: { journal: 2 } });
+    // Back to whole days, both entries of a day count again.
+    expect(await claude("update_doctor", { doctor_id: id, logs_to: "2027-01-14" })).toMatchObject({ doctor: { logs_to: "2027-01-14" }, records: { weight: 3, journal: 3 } });
+    expect(await claude("update_doctor", { doctor_id: id, logs_to: "2027-03-28T02:30" })).toMatchObject({ ok: false, message: expect.stringContaining("skip this time") });
+
+    vi.setSystemTime(Date.UTC(2027, 0, 15, 13));
+    expect(await read()).toEqual({ status: 401, body: { refused: "ended" } });
   });
 
   it("explains a refusal", async () => {
@@ -234,7 +364,7 @@ describe("Claude sets up a doctor", () => {
     const { doctor } = await claude<Saved>("add_doctor", DOCTOR);
     const other = await connect(OTHER);
     expect(await other("list_doctors")).toMatchObject({ doctors: [] });
-    for (const name of ["get_doctor_link", "get_doctor_log", "preview_doctor_access", "revoke_doctor", "remove_doctor"])
+    for (const name of ["get_doctor_link", "get_doctor_log", "preview_doctor_access", "email_doctor", "revoke_doctor", "remove_doctor"])
       expect(await other(name, { doctor_id: doctor.doctor_id }), name).toMatchObject({ ok: false });
     expect(await other("update_doctor", { doctor_id: doctor.doctor_id, email: "b@example.com" })).toMatchObject({ ok: false });
     expect(await claude("list_doctors")).toMatchObject({ doctors: [{ status: "active", email: DOCTOR.email }] });
