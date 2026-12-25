@@ -1,0 +1,85 @@
+/**
+ * Giving access, and the email that tells the doctor about it. The email goes
+ * out when access starts: a new doctor, access given again, or a new address.
+ * It has the owner's subject and note and the link, and never the code.
+ *
+ * The access is saved first. An email that fails does not undo it: the caller
+ * is told, and the owner can send it again.
+ */
+import "server-only";
+import { randomUUID } from "node:crypto";
+import { and, count, eq, gt, max } from "drizzle-orm";
+import { db } from "@intake/db/client";
+import { shareLog } from "@intake/db/schema";
+import type { NewDoctor, PatchDoctor } from "@/lib/care/contract";
+import { dateText, lastDay } from "@/lib/care/period";
+import { getUserTimeZone } from "@/lib/mcp/queries";
+import { accessStatus, logEvent } from "@/lib/server/care/access";
+import { addDoctor, CareError, contactEmail, doctorLink, editDoctor, findAccess, ownWords, patientNameOr } from "@/lib/server/care/doctors";
+import { sendInviteEmail } from "@/lib/server/care/email";
+import { doctorUrl } from "@/lib/server/care/origin";
+
+const EVERY_MS = 60_000;
+const DAY_MS = 86_400_000;
+const A_DAY = 10;
+
+/** Email the doctor their link. Returns whether the email service took it. */
+async function send(userId: string, id: string, origin: string, now: number): Promise<boolean> {
+  const { grant, contact } = await findAccess(userId, id);
+  const words = ownWords(grant);
+  const zone = await getUserTimeZone(userId, undefined);
+  const ok = await sendInviteEmail(
+    {
+      to: contactEmail(contact),
+      url: doctorUrl(origin, await doctorLink(userId, id)),
+      ends: grant.expiresAt === null ? "" : dateText(lastDay(grant.expiresAt, zone)),
+      ...words,
+      patientName: await patientNameOr(userId, words.patientName),
+    },
+    randomUUID(),
+  );
+  if (ok) await logEvent(id, "invited", now);
+  return ok;
+}
+
+/** The access is already saved, so whatever goes wrong here is only an email that was not sent. */
+async function trySend(userId: string, id: string, origin: string, now: number): Promise<boolean> {
+  try {
+    return await send(userId, id, origin, now);
+  } catch (error) {
+    console.error("[care/invite]", error instanceof Error ? error.name : "failed");
+    return false;
+  }
+}
+
+export async function giveAccess(userId: string, input: NewDoctor, origin: string, now = Date.now()): Promise<{ id: string; emailed: boolean }> {
+  const id = await addDoctor(userId, input, now);
+  return { id, emailed: await trySend(userId, id, origin, now) };
+}
+
+/** `emailed` is null when this change does not call for an email. */
+export async function changeAccess(
+  userId: string,
+  id: string,
+  input: PatchDoctor,
+  origin: string,
+  now = Date.now(),
+): Promise<{ emailed: boolean | null }> {
+  const { starts } = await editDoctor(userId, id, input, now);
+  return { emailed: starts ? await trySend(userId, id, origin, now) : null };
+}
+
+/** The owner asks for it to be sent again. */
+export async function inviteAgain(userId: string, id: string, origin: string, now = Date.now()): Promise<{ emailed: boolean }> {
+  const { grant } = await findAccess(userId, id);
+  if (accessStatus(grant, now) !== "active")
+    throw new CareError("This access does not work now. Give access again or set a new code first.", 409);
+  await patientNameOr(userId, ownWords(grant).patientName);
+  const [sent] = await db
+    .select({ n: count(), last: max(shareLog.at) })
+    .from(shareLog)
+    .where(and(eq(shareLog.grantId, id), eq(shareLog.event, "invited"), gt(shareLog.at, now - DAY_MS)));
+  if (sent && sent.n >= A_DAY) throw new CareError("This doctor got 10 of these emails today. Try again tomorrow.", 409);
+  if (sent?.last && Number(sent.last) > now - EVERY_MS) throw new CareError("The email went out just now. Wait a minute to send it again.", 409);
+  return { emailed: await trySend(userId, id, origin, now) };
+}

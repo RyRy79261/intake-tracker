@@ -1,0 +1,2 @@
+ALTER TABLE "share_log" DROP CONSTRAINT "share_log_event_check";--> statement-breakpoint
+ALTER TABLE "share_log" ADD CONSTRAINT "share_log_event_check" CHECK ("share_log"."event" IN ('created','changed','new_code','invited','wrong_code','locked','email_sent','signed_in','viewed','signed_out','revoked'));

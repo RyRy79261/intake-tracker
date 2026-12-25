@@ -54,6 +54,16 @@ function safeZone(zone: string): string {
   }
 }
 
+/**
+ * An entry saved without a title got the start of its words as one
+ * (`titleFromWords`). Then the words are the title: a cut-off line above the
+ * same text says nothing.
+ */
+function journalTitle(finding: string, words: string): string {
+  const start = finding.match(/^(.*?)(?:…|\.\.\.)$/s)?.[1];
+  return start && words.replace(/\s+/g, " ").startsWith(start) ? words : finding;
+}
+
 /** Milliseconds, `from` included and `to` not. A record dated after now is not shown yet. */
 interface Span {
   from: number;
@@ -253,9 +263,10 @@ const readJournal: Reader = async (userId, span, scope) => {
     const strength = r.severity !== null && `${r.severity}/10 ${severityWord(r.severity)}`;
     const words = r.words.trim();
     const about = joined(where, strength);
+    const title = journalTitle(r.finding.trim(), words) || "Entry";
     return row("journal", r, {
-      title: r.finding.trim() || "Entry",
-      detail: [words && words !== r.finding.trim() && `“${words}”`, about].filter(Boolean).join(" "),
+      title,
+      detail: [words && words !== title && `“${words}”`, about].filter(Boolean).join(" "),
       exact: r.timePrecision === "approx" ? "about" : r.timePrecision === "day" ? "day" : "exact",
     });
   });

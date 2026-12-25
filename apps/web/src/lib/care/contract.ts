@@ -11,7 +11,7 @@ export const NOTE_MAX = 600;
 export const SUBJECT_MAX = 120;
 export const NAME_MAX = 120;
 
-/** The subject of the sign-in email, unless the owner wrote their own. */
+/** The subject of the email that gives a doctor their link, unless the owner wrote their own. */
 export const standardSubject = (patientName: string): string =>
   patientName.trim() ? `Patient ${patientName.trim()} - intake data for EKG insights` : "Intake data for EKG insights";
 /** How long a doctor can read after opening the emailed link. */
@@ -22,6 +22,20 @@ export const normalCode = (code: string): string =>
   code.normalize("NFKC").replace(/[\s\-\u2010-\u2015]/g, "").toLowerCase();
 
 const isCode = (code: string) => /^[\p{L}\p{N}]{6,64}$/u.test(normalCode(code));
+
+export const WEAK_CODE = "This code is too easy to guess. Avoid one repeated character, a repeated pattern and runs like 12345678 or abc123.";
+/**
+ * One or two characters, a short part repeated (482482), or a run (12345678,
+ * 9876, 112233, abc123): what someone guesses in the first ten tries.
+ */
+export function isWeakCode(code: string): boolean {
+  const chars = [...normalCode(code)];
+  if (new Set(chars).size < 3) return true;
+  for (let part = 1; part <= chars.length / 2; part++) if (chars.every((c, i) => i < part || c === chars[i - part])) return true;
+  // 9 and 0 are neighbours too.
+  const near = (a: string, b: string) => Math.abs(a.codePointAt(0)! - b.codePointAt(0)!) <= 1 || a + b === "90" || a + b === "09";
+  return chars.filter((c, i) => i > 0 && !near(chars[i - 1]!, c)).length < 2;
+}
 export const normalEmail = (email: string): string => email.trim().toLowerCase();
 
 export const CodeSchema = z.string().max(100).refine(isCode);
@@ -54,7 +68,7 @@ const doctorFields = {
   ...periodFields,
   /** Null = until revoked. */
   expiresAt: instant.nullable(),
-  /** These three are for the sign-in email. Left out of an edit, the old ones stay. */
+  /** These three are for the email that gives them the link. Left out of an edit, the old ones stay. */
   patientName: oneLine(NAME_MAX).optional(),
   emailSubject: oneLine(SUBJECT_MAX).optional(),
   note: z
@@ -97,6 +111,14 @@ export interface Doctor extends Period {
   triesLeft: number;
   /** When someone last signed in, or null. */
   lastSignIn: number | null;
+  /** When the email with the link last went out, or null. */
+  lastInvite: number | null;
+}
+
+/** After giving or changing access. Null: this change sends no email. False: it could not be sent. */
+export interface SavedDoctor {
+  id: string;
+  emailed: boolean | null;
 }
 
 export interface DoctorList {
@@ -111,6 +133,7 @@ export const LOG_EVENTS = [
   "new_code",
   "wrong_code",
   "locked",
+  "invited",
   "email_sent",
   "signed_in",
   "viewed",

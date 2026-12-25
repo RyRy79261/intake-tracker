@@ -61,7 +61,7 @@ export default function SharedSignInPage() {
       <SharedFrame>
         <div className="sr-in">
           <h2>This link is not complete</h2>
-          <p>Open the link exactly as the patient sent it. If you copied it, check that nothing was cut off at the end.</p>
+          <p>Open the link from the email again. If you copied it, check that nothing was cut off at the end.</p>
         </div>
       </SharedFrame>
     );

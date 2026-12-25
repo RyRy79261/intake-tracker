@@ -21,15 +21,14 @@ import { endOfDay, firstDay, lastDay, startOfDay } from "@/lib/care/period";
 import { getUserTimeZone } from "@/lib/mcp/queries";
 import {
   CareError,
-  addDoctor,
   doctorLink,
   doctorLog,
-  editDoctor,
   listDoctors,
   removeDoctor,
   revokeDoctor,
 } from "@/lib/server/care/doctors";
 import { isEmailReady } from "@/lib/server/care/email";
+import { changeAccess, giveAccess, inviteAgain } from "@/lib/server/care/invite";
 import { doctorUrl } from "@/lib/server/care/origin";
 import { countRecords, readTimeline } from "@/lib/server/care/timeline";
 
@@ -114,6 +113,7 @@ const shown = (d: Doctor, zone: string) => ({
   email_subject: d.emailSubject || standardSubject(d.patientName),
   note: d.note,
   tries_left: d.triesLeft,
+  last_emailed: iso(d.lastInvite),
   last_sign_in: iso(d.lastSignIn),
 });
 
@@ -205,7 +205,7 @@ export const add = (caller: Caller, input: AddInput) =>
         );
     }
     const code = input.code ?? makeCode();
-    const id = await addDoctor(
+    const { id, emailed } = await giveAccess(
       caller.userId,
       checked(
         NewDoctorSchema.safeParse({
@@ -219,8 +219,9 @@ export const add = (caller: Caller, input: AddInput) =>
           note: input.note,
         }),
       ),
+      caller.origin,
     );
-    return { ...(await result(caller, id, zone)), link: await linkOf(caller, id), code, email_ready: isEmailReady() };
+    return { ...(await result(caller, id, zone)), emailed, link: await linkOf(caller, id), code, email_ready: isEmailReady() };
   });
 
 export const update = (caller: Caller, id: string, input: UpdateInput) =>
@@ -229,7 +230,7 @@ export const update = (caller: Caller, id: string, input: UpdateInput) =>
     mayShow(caller, input.metrics ?? was.scope);
     const next = limits(input, zone, was);
     const code = input.code ?? (input.makeNewCode ? makeCode() : undefined);
-    await editDoctor(
+    const { emailed } = await changeAccess(
       caller.userId,
       id,
       checked(
@@ -247,9 +248,16 @@ export const update = (caller: Caller, id: string, input: UpdateInput) =>
           code,
         }),
       ),
+      caller.origin,
     );
     // Giving revoked access again makes a new link, and always comes with a new code.
-    return { ...(await result(caller, id, zone)), ...(code !== undefined && { link: await linkOf(caller, id), code }) };
+    return { ...(await result(caller, id, zone)), emailed, ...(code !== undefined && { link: await linkOf(caller, id), code }) };
+  });
+
+export const invite = (caller: Caller, id: string) =>
+  answered(async () => {
+    const { emailed } = await inviteAgain(caller.userId, id, caller.origin);
+    return { doctor_id: id, emailed };
   });
 
 export const revoke = (caller: Caller, id: string) =>

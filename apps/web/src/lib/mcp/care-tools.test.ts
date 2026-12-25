@@ -15,6 +15,7 @@ const care = vi.hoisted(() => ({
   preview: vi.fn(),
   add: vi.fn(),
   update: vi.fn(),
+  invite: vi.fn(),
   revoke: vi.fn(),
   remove: vi.fn(),
 }));
@@ -62,6 +63,7 @@ const ARGS: Record<string, Record<string, unknown>> = {
   preview_doctor_access: { metrics: ["bp"] },
   add_doctor: DOCTOR,
   update_doctor: { doctor_id: ID, name: "Practice" },
+  email_doctor: { doctor_id: ID },
   revoke_doctor: { doctor_id: ID },
   remove_doctor: { doctor_id: ID },
 };
@@ -82,7 +84,7 @@ describe("doctor access tools", () => {
       const tool = tools.find((t) => t.name === name)!;
       expect(tool.annotations).toMatchObject({ readOnlyHint: false, openWorldHint: true });
       expect(tool.description).toMatch(/wait for their yes/);
-      expect(tool.description).toMatch(/never put the link and the code in the same/);
+      expect(tool.description).toMatch(/never put it in an email or message to the doctor/);
     }
   });
 
@@ -98,7 +100,7 @@ describe("doctor access tools", () => {
 
   it("changes nothing without the write scope", async () => {
     const reader = await connect(["intake-tracker:read", "intake-tracker:care"]);
-    for (const name of ["add_doctor", "update_doctor", "revoke_doctor", "remove_doctor"])
+    for (const name of ["add_doctor", "update_doctor", "email_doctor", "revoke_doctor", "remove_doctor"])
       expect((await reader.callTool({ name, arguments: ARGS[name]! })).isError, name).toBe(true);
     expect(called()).toBe(false);
     expect((await reader.callTool({ name: "list_doctors", arguments: {} })).isError).toBeFalsy();

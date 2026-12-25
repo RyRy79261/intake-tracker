@@ -395,6 +395,7 @@ everything the Care window does. They call the same functions and schemas as
 | `preview_doctor_access` | Preview as doctor | read |
 | `add_doctor` | Give access | write |
 | `update_doctor` | Edit, Set a new code, Give access again | write |
+| `email_doctor` | Send the email again | write |
 | `revoke_doctor` / `remove_doctor` | Revoke access / Remove | write |
 
 - **Scope:** all need `intake-tracker:care`. If the journal is among the
@@ -407,8 +408,15 @@ everything the Care window does. They call the same functions and schemas as
 - **Refusals** come back as `{ ok: false, message }`.
 - **Retries:** an address already on the list is refused unless
   `allow_same_email` is set, so a repeated call gives no second access.
-- **The code** is returned once, by the call that set it. The descriptions say
-  to hand it over apart from the link.
+- **Email:** giving access, giving it again and a new address email the doctor
+  at once (`emailed` in the answer; null when a change sends nothing).
+- **The code** is returned once, by the call that set it, and is never in that
+  email. The descriptions say to hand it over by phone or in person. One that is
+  easy to guess (`isWeakCode` in `lib/care/contract.ts`) comes back as
+  `ok: false`, from the app too.
+- **`patient_name`** left out is the name in the user's account
+  (`neon_auth."user"`). With none there, `add_doctor` is refused: nothing
+  guesses it.
 - **Hostile text:** Claude may read the address from an email. See Doctor
   access in `SECURITY.md`.
 

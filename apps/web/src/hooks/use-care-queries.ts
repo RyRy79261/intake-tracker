@@ -2,7 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiFetch } from "@/lib/api-fetch";
-import type { DoctorList, EditDoctor, LogItem, NewDoctor, Period, Timeline } from "@/lib/care/contract";
+import type { DoctorList, EditDoctor, LogItem, NewDoctor, Period, SavedDoctor, Timeline } from "@/lib/care/contract";
 import type { MetricCounts, MetricKey } from "@/lib/care/metrics";
 
 /**
@@ -40,14 +40,14 @@ function useDoctorChange<V, T>(change: (input: V) => Promise<T>) {
   });
 }
 
-/** Adds a doctor, or changes one when there is an id. Gives back the id. */
+/** Adds a doctor, or changes one when there is an id. Says whether the doctor was emailed. */
 export function useSaveDoctor() {
   return useDoctorChange(async ({ id, ...input }: EditDoctor & { id?: string | undefined; code?: NewDoctor["code"] | undefined }) => {
-    if (!id) return (await call<{ id: string }>("doctors", "POST", input)).id;
-    await call(`doctors/${id}`, "PUT", input);
-    return id;
+    return id ? call<SavedDoctor>(`doctors/${id}`, "PUT", input) : call<SavedDoctor>("doctors", "POST", input);
   });
 }
+/** Emails the doctor their link again. */
+export const useInviteDoctor = () => useDoctorChange((id: string) => call<SavedDoctor>(`doctors/${id}/invite`, "POST"));
 export const useRevokeDoctor = () => useDoctorChange((id: string) => call(`doctors/${id}/revoke`, "POST"));
 export const useRemoveDoctor = () => useDoctorChange((id: string) => call(`doctors/${id}`, "DELETE"));
 

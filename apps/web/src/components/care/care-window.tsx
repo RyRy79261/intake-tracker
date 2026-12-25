@@ -36,12 +36,13 @@ import {
   useDoctorLink,
   useDoctorLog,
   useDoctors,
+  useInviteDoctor,
   useRemoveDoctor,
   useRevokeDoctor,
   useSaveDoctor,
 } from "@/hooks/use-care-queries";
 import { openSettings } from "@/hooks/use-window-history";
-import { CODE_MIN, NAME_MAX, NOTE_MAX, SUBJECT_MAX, standardSubject, type AccessStatus, type Doctor, type LogEvent, type Period, type Timeline } from "@/lib/care/contract";
+import { CODE_MIN, NAME_MAX, NOTE_MAX, SUBJECT_MAX, standardSubject, type AccessStatus, type Doctor, type LogEvent, type Period, type SavedDoctor, type Timeline } from "@/lib/care/contract";
 import { BLANK, checkForm, formFor, formPeriod, makeCode, type DoctorForm, type FormField } from "@/lib/care/form";
 import { METRIC_KEYS, metricNames, type MetricKey } from "@/lib/care/metrics";
 import { dateText, lastDay, periodText, withEarlier } from "@/lib/care/period";
@@ -61,6 +62,7 @@ const EVENTS: Record<LogEvent, string> = {
   created: "You gave access",
   changed: "You changed this access",
   new_code: "You set a new code",
+  invited: "Email with the link sent",
   wrong_code: "Wrong email or code",
   locked: "Locked after 10 wrong tries",
   email_sent: "Sign-in link emailed",
@@ -74,7 +76,7 @@ type Screen =
   | { is: "list" }
   | { is: "form"; doctor?: Doctor | undefined; form: DoctorForm }
   | { is: "preview"; doctor?: Doctor | undefined; form: DoctorForm }
-  | { is: "access"; id: string; code: string | null }
+  | { is: "access"; id: string; code: string | null; emailed: boolean | null }
   | { is: "log"; id: string };
 
 const noteClass = "text-sm text-muted-foreground";
@@ -107,13 +109,13 @@ export function CareWindowBody() {
       </div>
     );
   // An account without a name has the address in its place.
-  return <Care cloud={cloud} myName={user.name.includes("@") ? "" : user.name} />;
+  return <Care cloud={cloud} myName={user.name.includes("@") ? "" : user.name.slice(0, NAME_MAX)} />;
 }
 
 const About = () => (
   <>
     <Heading>Let a doctor read your logs</Heading>
-    <p>You pick the metrics and the period. The doctor opens a link with their email and a code from you, and needs no account.</p>
+    <p>You pick the metrics and the period. The doctor gets an email with a link, opens it with a code from you, and needs no account.</p>
   </>
 );
 
@@ -158,8 +160,8 @@ function Care({ cloud, myName }: { cloud: boolean; myName: string }) {
         onChange={(form) => setScreen({ ...screen, form })}
         onPreview={() => setScreen({ ...screen, is: "preview" })}
         onCancel={list}
-        // Straight to the link when there is something new to pass on.
-        onSaved={(id, code) => (code || !screen.doctor ? setScreen({ is: "access", id, code: code ?? null }) : list())}
+        // Straight to the code when there is something to pass on, or an email to tell about.
+        onSaved={({ id, emailed }, code) => (code || emailed !== null ? setScreen({ is: "access", id, code: code ?? null, emailed }) : list())}
       />
     );
   else if (!data)
@@ -175,9 +177,9 @@ function Care({ cloud, myName }: { cloud: boolean; myName: string }) {
     );
   else {
     const doctor = screen.is === "list" ? undefined : data.doctors.find((d) => d.id === screen.id);
-    const edit = (d: Doctor) => setScreen({ is: "form", doctor: d, form: formFor(d, zone) });
+    const edit = (d: Doctor) => setScreen({ is: "form", doctor: d, form: { ...formFor(d, zone), patientName: d.patientName || myName } });
     if (screen.is === "access" && doctor)
-      content = <LinkAndCode doctor={doctor} code={screen.code} emailReady={data.emailReady} onDone={list} onEdit={() => edit(doctor)} />;
+      content = <LinkAndCode doctor={doctor} code={screen.code} emailed={screen.emailed} zone={zone} emailReady={data.emailReady} onDone={list} onEdit={() => edit(doctor)} />;
     else if (screen.is === "log" && doctor)
       content = <WhoLooked doctor={doctor} zone={zone} onEdit={() => edit(doctor)} onBack={list} />;
     // Just added, and the list has not caught up yet.
@@ -211,14 +213,18 @@ function Care({ cloud, myName }: { cloud: boolean; myName: string }) {
                 <br />
                 Logs: {periodText(d, zone)}. {endText(d, zone)}.
                 <br />
-                {d.lastSignIn === null ? "Not opened yet" : `Last sign-in ${momentText(d.lastSignIn, zone)}`}
+                {d.lastSignIn !== null
+                  ? `Last sign-in ${momentText(d.lastSignIn, zone)}`
+                  : d.lastInvite !== null
+                    ? `Emailed ${momentText(d.lastInvite, zone)}, not opened yet`
+                    : "Not emailed yet"}
               </p>
               <div className="mt-3 flex flex-wrap gap-2">
                 <Button variant="outline" onClick={() => edit(d)}>
                   {d.status === "locked" ? "Set a new code" : isLive(d) ? "Edit" : "Give access again"}
                 </Button>
                 {isLive(d) && (
-                  <Button variant="outline" onClick={() => setScreen({ is: "access", id: d.id, code: null })}>
+                  <Button variant="outline" onClick={() => setScreen({ is: "access", id: d.id, code: null, emailed: null })}>
                     Link and code
                   </Button>
                 )}
@@ -228,7 +234,7 @@ function Care({ cloud, myName }: { cloud: boolean; myName: string }) {
               </div>
             </article>
           ))}
-          {cloud ? <Button onClick={() => setScreen({ is: "form", form: { ...BLANK, patientName: myName.slice(0, NAME_MAX) } })}>Add a doctor</Button> : <SyncOff />}
+          {cloud ? <Button onClick={() => setScreen({ is: "form", form: { ...BLANK, patientName: myName } })}>Add a doctor</Button> : <SyncOff />}
         </div>
       );
   }
@@ -255,7 +261,7 @@ interface FieldsProps {
   onChange: (form: DoctorForm) => void;
   onPreview: () => void;
   onCancel: () => void;
-  onSaved: (id: string, code: string | undefined) => void;
+  onSaved: (saved: SavedDoctor, code: string | undefined) => void;
 }
 
 function DoctorFields({ form, doctor, zone, onChange, onPreview, onCancel, onSaved }: FieldsProps) {
@@ -277,7 +283,7 @@ function DoctorFields({ form, doctor, zone, onChange, onPreview, onCancel, onSav
     const checked = checkForm(form, zone, doctor);
     if (!checked.ok) return complain(checked.field, checked.text);
     setWrong(null);
-    save.mutate({ id: doctor?.id, ...checked.request }, { onSuccess: (id) => onSaved(id, checked.request.code) });
+    save.mutate({ id: doctor?.id, ...checked.request }, { onSuccess: (saved) => onSaved(saved, checked.request.code) });
   };
   const preview = () => {
     if (backwards) return complain("to", '"Logs to" is before "Logs from".');
@@ -324,6 +330,11 @@ function DoctorFields({ form, doctor, zone, onChange, onPreview, onCancel, onSav
       <p className={noteClass}>The last day it works. Leave it empty and access lasts until you revoke it.</p>
 
       <h3 className="pt-2 font-semibold">The email they get</h3>
+      <p className={noteClass}>
+        {doctor && !again
+          ? "It was sent when you gave access. Saving sends it again only to a new address. To send a changed note, use Link and code."
+          : "It is sent as soon as you tap Give access: who you are, your note and their link. The code is not in it, so give them that yourself."}
+      </p>
       {field("patientName", "Your name, as they know you", { autoComplete: "name", maxLength: 120 })}
       {field("emailSubject", "Subject (empty uses the one shown)", { maxLength: SUBJECT_MAX, placeholder: standardSubject(form.patientName) })}
       <div className="space-y-1">
@@ -338,7 +349,7 @@ function DoctorFields({ form, doctor, zone, onChange, onPreview, onCancel, onSav
           onChange={(e) => onChange({ ...form, note: e.target.value })}
         />
         <p id="care-note-help" className={noteClass}>
-          Your name, the subject and the note go into the email with their sign-in link. Email is less private than the record itself, so keep out what only the record should hold.
+          Email is less private than the record itself, so keep out what only the record should hold.
         </p>
       </div>
 
@@ -463,16 +474,21 @@ interface LinkProps {
   doctor: Doctor;
   /** Only known right after it was set: the server keeps no readable copy. */
   code: string | null;
+  /** Whether saving just now emailed them. Null: it was not called for. */
+  emailed: boolean | null;
+  zone: string;
   emailReady: boolean;
   onDone: () => void;
   onEdit: () => void;
 }
 
-function LinkAndCode({ doctor, code, emailReady, onDone, onEdit }: LinkProps) {
+function LinkAndCode({ doctor, code, emailed, zone, emailReady, onDone, onEdit }: LinkProps) {
   const { data, error } = useDoctorLink(doctor.id);
+  const invite = useInviteDoctor();
   const [qr, setQr] = useState(false);
   const [said, setSaid] = useState("");
   const link = data?.link;
+  const sent = invite.data?.emailed ?? emailed;
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(link!);
@@ -484,16 +500,46 @@ function LinkAndCode({ doctor, code, emailReady, onDone, onEdit }: LinkProps) {
 
   return (
     <div className="max-w-xl space-y-3">
-      <Heading>Send the link. Say the code.</Heading>
-      <p className={noteClass}>
-        For {doctor.name}. Two separate ways, so one lost message opens nothing. They sign in with {doctor.email}.
-      </p>
-      {!emailReady && <Problem>No email service is set up on this server yet, so the doctor cannot sign in.</Problem>}
+      <Heading>{sent ? "Email sent. Now give them the code." : `Link and code for ${doctor.name}`}</Heading>
+      {!emailReady ? (
+        <Problem>No email service is set up on this server yet, so the doctor cannot sign in.</Problem>
+      ) : sent === false ? (
+        <Problem>The email to {doctor.email} could not be sent. The access is saved: send the email again, or copy the link below.</Problem>
+      ) : (
+        <p role="status" className={noteClass}>
+          {sent
+            ? `${doctor.email} has the link and your note.`
+            : doctor.lastInvite !== null
+              ? `The email with the link last went to them ${momentText(doctor.lastInvite, zone)}.`
+              : "They have not been emailed their link yet."}
+        </p>
+      )}
+      <h3 className="pt-1 font-semibold">The code</h3>
+      <div className="border border-line bg-background p-3">
+        {code ? (
+          <>
+            <p className="font-mono text-3xl font-semibold tracking-wide [overflow-wrap:anywhere]" data-testid="care-code">
+              {code}
+            </p>
+            <p className={noteClass}>
+              Give it in person or by phone, not by email: the link is there already. Note it down now, because it is stored scrambled and cannot be shown again.
+            </p>
+          </>
+        ) : (
+          <p className={noteClass}>The code is stored scrambled and cannot be shown again. If it is lost, set a new one. The link stays the same.</p>
+        )}
+      </div>
       <h3 className="pt-1 font-semibold">The link</h3>
+      <p className={noteClass}>It is in the email. Here it is again in case that does not arrive. They sign in with {doctor.email}.</p>
       <div className="border border-line bg-background p-3 font-mono text-sm [overflow-wrap:anywhere]" data-testid="care-link">
         {link ?? (error ? <Problem>{careError(error)}</Problem> : "Loading")}
       </div>
       <div className="flex flex-wrap items-center gap-2">
+        {doctor.status === "active" && emailReady && (
+          <Button variant="outline" disabled={invite.isPending} onClick={() => invite.mutate(doctor.id)}>
+            {invite.isPending ? "Sending" : sent === false || (!sent && doctor.lastInvite === null) ? "Send the email" : "Send the email again"}
+          </Button>
+        )}
         <Button variant="outline" disabled={!link} onClick={() => void copy()}>
           Copy link
         </Button>
@@ -504,22 +550,8 @@ function LinkAndCode({ doctor, code, emailReady, onDone, onEdit }: LinkProps) {
           {said}
         </span>
       </div>
+      {invite.error && <Problem>{careError(invite.error)}</Problem>}
       {qr && link && <QrCode text={link} label="QR code of the link" />}
-      <h3 className="pt-1 font-semibold">The code</h3>
-      <div className="border border-line bg-background p-3">
-        {code ? (
-          <>
-            <p className="font-mono text-3xl font-semibold tracking-wide [overflow-wrap:anywhere]" data-testid="care-code">
-              {code}
-            </p>
-            <p className={noteClass}>
-              Give it in person or by phone, not in the same message as the link. Note it down now: it is stored scrambled and cannot be shown again.
-            </p>
-          </>
-        ) : (
-          <p className={noteClass}>The code is stored scrambled and cannot be shown again. If it is lost, set a new one. The link stays the same.</p>
-        )}
-      </div>
       <div className="flex flex-wrap gap-2 pt-1">
         <Button onClick={onDone}>Done</Button>
         {!code && (

@@ -2,11 +2,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { existsSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { buildSignInEmail, isEmailReady, sendSignInEmail } from "@/lib/server/care/email";
+import { buildInviteEmail, buildSignInEmail, isEmailReady, sendInviteEmail, sendSignInEmail } from "@/lib/server/care/email";
 import { renderEmail } from "@/lib/server/care/email-layout";
 
 const URL_ = "https://app.test/shared/open#token";
-const MAIL = { to: "d@example.com", url: URL_, patientName: "", emailSubject: "", note: "" };
+const MAIL = { to: "d@example.com", url: URL_, patientName: "" };
+const INVITE = { url: "https://app.test/shared#secret", ends: "", patientName: "", emailSubject: "", note: "" };
 const fetchMock = vi.fn<typeof fetch>();
 const logged = () => vi.mocked(console.error).mock.calls.flat().join(" ");
 
@@ -96,22 +97,39 @@ it("escapes everything put into the layout", () => {
   expect(html).toContain("&lt;img src=x&gt;<br>&lt;b&gt;two&lt;/b&gt;");
 });
 
-it("carries the owner's name and note in both parts, and no empty blocks without them", () => {
+it("invites with the owner's name, note, link and last day, and leaves no empty blocks without them", () => {
   const note = "Palpitations since May.\nPlease look at 12 January.";
-  const full = buildSignInEmail({ url: URL_, patientName: "Sam O'Neil", emailSubject: "", note });
+  const full = buildInviteEmail({ ...INVITE, patientName: "Sam O'Neil", ends: "31 January 2027", note });
   expect(full.subject).toBe("Patient Sam O'Neil - intake data for EKG insights");
-  expect(full.text).toContain("The health record of Sam O'Neil is ready.");
+  expect(full.text).toContain("Sam O'Neil is sharing their health record with you.");
   expect(full.text).toContain(`A note from Sam O'Neil:\n${note}`);
-  expect(full.html).toContain("The health record of Sam O&#39;Neil is ready");
+  expect(full.text).toContain("Last day: 31 January 2027");
+  expect(full.html).toContain("Sam O&#39;Neil is sharing their health record with you");
   expect(full.html).toContain("Palpitations since May.<br>Please look at 12 January.");
+  expect(full.html).toContain(`href="${INVITE.url}"`);
+  expect(buildInviteEmail({ ...INVITE, patientName: "Sam", emailSubject: "For Tuesday" }).subject).toBe("For Tuesday");
 
-  expect(buildSignInEmail({ url: URL_, patientName: "Sam", emailSubject: "For Tuesday", note }).subject).toBe("For Tuesday");
-
-  const bare = buildSignInEmail({ url: URL_, patientName: "", emailSubject: "", note: "" });
+  const bare = buildInviteEmail(INVITE);
   expect(bare.subject).toBe("Intake data for EKG insights");
   for (const part of [bare.text, bare.html]) {
-    expect(part).not.toMatch(/A note from|Patient/);
+    expect(part).not.toMatch(/A note from|Patient|Last day/);
+    expect(part).toContain("It is not in this email.");
     expect(part).toContain("What is Intake Tracker?");
     expect(part).toContain("Open EKG file");
   }
+});
+
+it("keeps an invitation and a sign-in apart for the email service", async () => {
+  fetchMock.mockImplementation(async () => reply(200));
+  await sendInviteEmail({ to: "d@example.com", ...INVITE }, "same");
+  await sendSignInEmail(MAIL, "same");
+  expect(fetchMock.mock.calls.map(([, init]) => (init!.headers as Record<string, string>)["Idempotency-Key"])).toEqual(["share-invite/same", "share-link/same"]);
+});
+
+it("sends only the one-time link at a sign-in", () => {
+  const mail = buildSignInEmail({ url: URL_, patientName: "Sam" });
+  expect(mail.subject).toBe("Open the health record of Sam");
+  expect(mail.text).toContain("The health record of Sam is ready.");
+  expect(mail.text).not.toMatch(/note|What is/i);
+  expect(buildSignInEmail({ url: URL_, patientName: "" }).subject).toBe("Open the shared health record");
 });

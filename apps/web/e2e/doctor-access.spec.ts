@@ -119,19 +119,52 @@ test("a doctor signs in with link, email and code, and reads only what was picke
   // And the owner sees who looked.
   await page.reload();
   await cardOf(care, email).getByRole("button", { name: "Who looked" }).click();
-  await expect(care.getByRole("listitem")).toContainText(["Viewed the record", "Signed in", "Sign-in link emailed", "You gave access"]);
+  await expect(care.getByRole("listitem")).toContainText(["Viewed the record", "Signed in", "Sign-in link emailed", "Email with the link sent", "You gave access"]);
 });
 
-test("the email has the subject, the name and the note, and nothing from the record", async ({ page, care, doctor, email }) => {
+test("giving access emails the subject, the name, the note and the link, and nothing from the record", async ({ page, care, doctor, email }) => {
   const link = await giveAccess(page, care, email, ["Journal"]);
-  await askForEmail(doctor, link, email);
-  await expect(doctor.getByRole("heading", { name: "Check your email" })).toBeVisible();
+  await expect(care.getByRole("heading", { name: "Email sent. Now give them the code." })).toBeVisible();
   const [mail, ...more] = mailsTo(email);
   expect(more).toEqual([]);
   expect(mail!.subject).toBe("Patient Sam Patient - intake data for EKG insights");
   expect(mail!.text).toContain("A note from Sam Patient:\nPlease look at Monday afternoon.");
-  expect(`${mail!.subject} ${mail!.text}`).not.toMatch(/journal|heart/i);
+  expect(`${mail!.subject} ${mail!.text}`).not.toMatch(/journal|heart|4827/i);
   expect(`${mail!.subject} ${mail!.text}`).not.toContain(nameOf(email));
+
+  // The doctor starts from that email.
+  expect(mail!.url).toBe(link);
+  await signIn(doctor, mail!.url, email);
+  expect(mailsTo(email)).toHaveLength(2);
+
+  await care.getByRole("button", { name: "Send the email again" }).click();
+  await expect(care.getByRole("alert").filter({ hasText: "Wait a minute to send it again." })).toBeVisible();
+  await care.getByRole("button", { name: "Done" }).click();
+});
+
+test("the form turns away a code that is easy to guess and a missing name", async ({ care }) => {
+  await care.getByRole("button", { name: "Add a doctor" }).click();
+  await care.getByLabel("Doctor or practice").fill("Dr Code");
+  await care.getByLabel("Their email").fill("code@example.com");
+  await care.getByLabel(/^Code/).fill("1234 5678");
+  await care.getByRole("button", { name: "Give access" }).click();
+  await expect(care.getByText("This code is too easy to guess.")).toBeVisible();
+  await care.getByRole("button", { name: "Make one" }).click();
+  await care.getByLabel("Your name, as they know you").fill("");
+  await care.getByRole("button", { name: "Give access" }).click();
+  await expect(care.getByText("Enter your name, so the doctor knows whose records these are.")).toBeVisible();
+});
+
+test("an end date that passes clears the record from a page that is being read", async ({ page, care, doctor, email }) => {
+  const link = await giveAccess(page, care, email, ["Journal"]);
+  await doctor.clock.install();
+  await signIn(doctor, link, email);
+  await expect(doctor.getByText("Heart pounding")).toBeVisible();
+  // What the server answers once the last day is over. That it does is in the integration test.
+  await doctor.route("**/api/shared/session", (route) => route.fulfill({ status: 401, json: { refused: "ended" } }));
+  await doctor.clock.runFor(70_000);
+  await expect(doctor.getByRole("heading", { name: "This access has ended" })).toBeVisible();
+  await expect(doctor.getByText("Heart pounding")).toHaveCount(0);
 });
 
 test("a wrong code is counted and the tenth locks it until there is a new one", async ({ page, care, doctor, email }) => {
@@ -144,7 +177,8 @@ test("a wrong code is counted and the tenth locks it until there is a new one", 
   await doctor.getByLabel("Code").fill(CODE);
   await doctor.getByRole("button", { name: "Email me the link" }).click();
   await expect(doctor.getByText("Locked after too many tries. Ask the patient for a new code.")).toBeVisible();
-  expect(mailsTo(email)).toEqual([]);
+  // Only the one that gave them the link.
+  expect(mailsTo(email)).toHaveLength(1);
 
   await care.getByRole("button", { name: "Done" }).click();
   await page.reload();

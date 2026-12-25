@@ -207,9 +207,9 @@ Letters stay in Google Drive. The app holds the title, date, sender, summary and
 
 1. **Care › Doctors › Add a doctor.** Name or practice, email, code, optional end date. Period and metrics.
 2. **Preview as doctor** if you like, then give access.
-3. **Hand over.** Copy the link or show a QR. Give the code separately, in person or by phone.
-4. **Doctor** opens the link, types email and code, reads "Check your email".
-5. **Email**, one button.
+3. **Hand over.** The doctor is emailed at once: your name, subject, note and the link. Give the code separately, in person or by phone. The link can also be copied or shown as a QR.
+4. **Doctor** opens the link in the email, types email and code, reads "Check your email".
+5. **Second email**, one button.
 6. **Log.** Jump to a time, filters, Lanes, print, time left, "Sign out".
 7. **You** see who looked and when. You can change what is shared, set or move the end date, change the code or revoke.
 

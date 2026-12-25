@@ -139,9 +139,9 @@ export default function PrivacyPolicyPage() {
       <Section title="Sharing with a doctor (optional)">
         <p>
           With cloud sync on, you can give a doctor access to a period and to
-          the metrics you pick. The doctor needs a link and a code from you and
-          a sign-in email, then can read those logs for 3 hours at a time, from
-          our server. They see the entries as you logged them, including the
+          the metrics you pick. The doctor gets an email with a link when you
+          give access. With a code from you and a second email they can read
+          those logs for 3 hours at a time, from our server. They see the entries as you logged them, including the
           words of your journal if you picked it, but not your notes. You can
           revoke access at any time; that cannot undo what was already read,
           printed or saved.
@@ -151,10 +151,10 @@ export default function PrivacyPolicyPage() {
           email (your name, a subject and a note), all encrypted, and when they
           signed in and looked, without IP addresses. This is deleted a year
           after the access ends, when you remove the doctor, or with your
-          account. The sign-in email is sent by Resend, which keeps it for 30
-          days in the US. It contains the doctor&apos;s address and a link that
-          works once. It does not contain health data of its own; your name,
-          subject and note are in it as you wrote them.
+          account. The emails are sent by Resend, which keeps them for 30 days
+          in the US. They contain the doctor&apos;s address, your name and a
+          link; the first one also has your subject and note as you wrote them.
+          They do not contain health data of their own, and never the code.
         </p>
         <p>
           If you connect the Claude connector and approve doctor access, Claude

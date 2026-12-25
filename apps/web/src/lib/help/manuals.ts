@@ -538,11 +538,15 @@ export const MANUALS: Manual[] = [
         body: "You need to be signed in with cloud sync on: the doctor reads the copy on the server.",
         steps: [
           "Open Care and tap Add a doctor.",
-          "Enter the doctor or practice, their email, and a code. Make one gives you eight digits. The end date is optional, and so are your name, a subject line and a note, which go into the email with their sign-in link.",
+          "Enter the doctor or practice, their email, and a code. Make one gives you eight digits. The end date is optional, and so are your name, a subject line and a note, which go into the email they get.",
           "Set the period under Logs from and Logs to. Leave Logs to empty to keep new entries coming.",
           "Tap Filter, pick the metrics they can see, then Apply filter. The number on each is how many records it has.",
           "Tap Preview as doctor to see exactly what they get.",
-          "Tap Give access. Send the link by message or let them scan the QR code. Say the code in person or by phone.",
+          "Tap Give access. They get an email straight away with your subject, your note and their link. Give them the code yourself, in person or by phone: it is not in the email.",
+        ],
+        bullets: [
+          "If the email did not arrive, or you changed the note, open Link and code and tap Send the email again.",
+          "They are emailed again by themselves only when you change their address or give ended access again.",
         ],
         callout: {
           tone: "privacy",
@@ -554,13 +558,13 @@ export const MANUALS: Manual[] = [
         body: "If Claude is connected to this app, you can ask it to do all of this for you. For example: find my cardiologist's address in my email, give them my blood pressure and journal from 12 January, and write a short note. Claude should show you the address, the metrics, the dates and the note before it gives access.",
         bullets: [
           "Connected before this was added? Disconnect the app in Claude's settings, connect it again and approve doctor access.",
-          "Claude gets the link and the code back. Send the link, and say the code by phone or in person, never both in one message.",
+          "The doctor is emailed as soon as Claude gives access. Claude shows you the code: give it to them by phone or in person, not by email.",
           "In Claude, keep the tools that add or change a doctor on Ask, so nothing is shared without your tap.",
         ],
       },
       {
         heading: "What the doctor does",
-        body: "They open the link and enter their email and the code. An email brings a second link, which works once within 10 minutes. After that they can read for 3 hours, then sign in the same way again.\n\nThe log is in time order, and they can jump to a time, filter by metric and print. On a wider screen, Lanes puts the entries on a time axis. There they can open an EKG file from their own computer, drawn above your entries on the same time axis, and switch between heart rate, EKG and movement. The file is not uploaded.",
+        body: "They get your email, open its link and enter their email address and the code. A second email brings a link that opens the record, which works once within 10 minutes. After that they can read for 3 hours, then sign in the same way again.\n\nThe log is in time order, and they can jump to a time, filter by metric and print. On a wider screen, Lanes puts the entries on a time axis. There they can open an EKG file from their own computer, drawn above your entries on the same time axis, and switch between heart rate, EKG and movement. The file is not uploaded.",
       },
       {
         heading: "If you wear a heart monitor",
