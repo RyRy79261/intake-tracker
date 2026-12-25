@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.55.0](https://github.com/RyRy79261/intake-tracker/compare/v1.54.0...v1.55.0) (2026-12-25)
+
+
+### Features
+
+* **care:** email doctors their code and limit access by time of day ([#510](https://github.com/RyRy79261/intake-tracker/issues/510)) ([d56b8d3](https://github.com/RyRy79261/intake-tracker/commit/d56b8d33b52cd3a3c0f06650b98bdd62c2301379))
+
 ## [1.54.0](https://github.com/RyRy79261/intake-tracker/compare/v1.53.0...v1.54.0) (2026-12-25)
 
 
