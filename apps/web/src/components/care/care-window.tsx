@@ -567,7 +567,7 @@ function LinkAndCode({ doctor, code, emailed, withCode, zone, emailReady, onDone
               {showCode(code)}
             </p>
             <p className={noteClass}>
-              {codeSent ? "It is in the email too. " : "It is not in the email: give it in person or by phone. "}
+              {codeSent ? (sent === false ? "It goes in the email when you send that again. " : "It is in the email too. ") : "It is not in the email: give it in person or by phone. "}
               Note it down now if you want to keep it, because it is stored scrambled and cannot be shown again.
             </p>
           </>
@@ -576,7 +576,7 @@ function LinkAndCode({ doctor, code, emailed, withCode, zone, emailReady, onDone
         )}
       </div>
       <h3 className="pt-1 font-semibold">The link</h3>
-      <p className={noteClass}>It is in the email. Here it is again in case that does not arrive. They sign in with {doctor.email}.</p>
+      <p className={noteClass}>{sent === false ? "The email with it was not sent." : "It is in the email. Here it is again in case that does not arrive."} They sign in with {doctor.email}.</p>
       <div className="border border-line bg-background p-3 font-mono text-sm [overflow-wrap:anywhere]" data-testid="care-link">
         {link ?? (error ? <Problem>{careError(error)}</Problem> : "Loading")}
       </div>

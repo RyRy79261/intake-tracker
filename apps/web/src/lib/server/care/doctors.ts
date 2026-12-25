@@ -186,8 +186,9 @@ export async function addDoctor(userId: string, input: NewDoctor, now = Date.now
  *
  * `mail`: this change needs the email with the link (invite.ts), because it
  * gives access to someone who had none, or has a new code to be emailed.
+ * `round`: the one this change leads to.
  */
-export async function editDoctor(userId: string, id: string, input: PatchDoctor, now = Date.now()): Promise<{ mail: boolean }> {
+export async function editDoctor(userId: string, id: string, input: PatchDoctor, now = Date.now()): Promise<{ mail: boolean; round: number }> {
   const { grant, contact } = await findAccess(userId, id);
   checkEnd(input.expiresAt === undefined ? grant.expiresAt : input.expiresAt, now);
   checkCode(input.code);
@@ -200,6 +201,10 @@ export async function editDoctor(userId: string, id: string, input: PatchDoctor,
   // An access saved without a name gets one before it is emailed. Any other
   // change stays possible without: taking a metric away must not wait for it.
   const patientName = input.patientName || !mail ? input.patientName : await patientNameOr(userId, input.patientName ?? ownWords(grant).patientName);
+  // A limit that stays was meant in the zone it has: under another one a time
+  // could read as midnight, and that would share more.
+  const keepsLimit = (input.dataFrom === undefined && grant.dataFrom > 0) || (input.dataTo === undefined && grant.dataTo !== null);
+  const zone = grant.zone !== null && keepsLimit ? undefined : input.zone;
   const event: LogEvent = wasRevoked ? "created" : newCode ? "new_code" : "changed";
 
   await atomically((tx) => [
@@ -219,7 +224,7 @@ export async function editDoctor(userId: string, id: string, input: PatchDoctor,
         dataFrom: input.dataFrom,
         dataTo: input.dataTo,
         expiresAt: input.expiresAt,
-        zone: input.zone,
+        zone,
         updatedAt: now,
         ...ownWordColumns(userId, id, { ...input, patientName }),
         ...(input.code !== undefined && { codeHmac: codeHmac(input.code, id), failedTries: 0, lockedAt: null }),
@@ -229,7 +234,7 @@ export async function editDoctor(userId: string, id: string, input: PatchDoctor,
       .where(and(eq(shareGrants.id, id), eq(shareGrants.userId, userId))),
     tx.insert(shareLog).values({ grantId: id, at: now, event }),
   ]);
-  return { mail };
+  return { mail, round: grant.round + (newCode || newEmail ? 1 : 0) };
 }
 
 /** Whether this is the code that is set now. For the owner only: it is not counted as a try. */
@@ -255,8 +260,9 @@ export async function removeDoctor(userId: string, id: string): Promise<void> {
 /** The secret of the doctor's link, for the owner to copy again. */
 export async function doctorLink(userId: string, id: string): Promise<string> {
   const { grant } = await findAccess(userId, id);
-  return decryptField(grant.linkEnc, linkAad(userId, grant.id));
+  return linkSecret(grant);
 }
+export const linkSecret = (grant: Grant): string => decryptField(grant.linkEnc, linkAad(grant.userId, grant.id));
 
 export async function doctorLog(userId: string, id: string): Promise<LogItem[]> {
   await findAccess(userId, id);

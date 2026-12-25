@@ -50,9 +50,9 @@ export const MCP_WRITE_TOOL_CONSENT = {
   delete_logged_entry: "Remove a meal or drink that Claude logged (never one you logged)",
   delete_logged_record:
     "Remove a reading, journal entry, extra dose or refill that Claude logged (never one you logged)",
-  add_doctor: "Give a doctor access to your records, and email them: the metrics and dates Claude sets up with you",
-  update_doctor: "Change a doctor's details, code, metrics, dates or end date, or give access again",
-  email_doctor: "Email a doctor their link, with your subject and note",
+  add_doctor: "Give a doctor access to your records, for the metrics and dates Claude sets up with you, and email them the link and the code (the code can be left out)",
+  update_doctor: "Change a doctor's details, code, metrics, dates or end date, or give access again. A new address, a new code or access given again emails them",
+  email_doctor: "Email a doctor their link, with your subject and note, and the code if Claude has it",
   revoke_doctor: "End a doctor's access",
   remove_doctor: "Take a doctor off your list, with the log of when they looked",
 } as const;

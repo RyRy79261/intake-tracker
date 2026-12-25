@@ -320,6 +320,13 @@ describe("Claude sets up a doctor", () => {
     await claude("update_doctor", { doctor_id: id, name: "Dr A", timezone: "America/New_York" });
     expect(await claude("list_doctors", { timezone: "America/New_York" })).toMatchObject({ doctors: [{ ...limits, timezone: ZONE }] });
     expect(await claude("update_doctor", { doctor_id: id, logs_to: "2027-01-14T12:01" })).toMatchObject({ doctor: { logs_to: "2027-01-14T12:01", timezone: ZONE }, records: { weight: 2 } });
+    // Johannesburg is an hour ahead of Berlin. A limit that stays keeps its zone, or 23:00 could turn into midnight.
+    await claude("update_doctor", { doctor_id: id, logs_to: "2027-01-14T23:00" });
+    const south = { doctor_id: id, timezone: "Africa/Johannesburg" };
+    expect(await claude("update_doctor", { ...south, access_ends: "2027-01-15T15:00" })).toMatchObject({
+      doctor: { logs_to: "2027-01-14T23:00", access_ends: "2027-01-15T14:00", timezone: ZONE }, records: { journal: 2 },
+    });
+    expect(await claude("update_doctor", { ...south, logs_from: "2027-01-12T09:00" })).toMatchObject({ doctor: { ...limits, logs_to: "2027-01-14T23:00", timezone: ZONE }, records: { journal: 2 } });
     // Back to whole days, both entries of a day count again.
     expect(await claude("update_doctor", { doctor_id: id, logs_to: "2027-01-14" })).toMatchObject({ doctor: { logs_to: "2027-01-14" }, records: { weight: 3, journal: 3 } });
     expect(await claude("update_doctor", { doctor_id: id, logs_to: "2027-03-28T02:30" })).toMatchObject({ ok: false, message: expect.stringContaining("skip this time") });

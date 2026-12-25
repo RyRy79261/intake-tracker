@@ -404,7 +404,8 @@ everything the Care window does. They call the same functions and schemas as
 - **Days, or days with a time:** `logs_from`, `logs_to` and `access_ends` are calendar
   days in the user's zone, last day included, or a day with a time
   (`2027-01-12T08:00`): the doctor sees what was logged before the end time. The
-  zone is saved with them. `null` is no limit; left out of
+  zone is saved with them, and stays while one of the log limits does: a time given
+  in another `timezone` is the same moment, written in the saved zone. `null` is no limit; left out of
   `update_doctor` keeps the exact old moment. A journal entry with only a day is
   left out when a time cuts through that day. `logs_from` must always be given
   to `add_doctor`, so "everything" is never the result of forgetting it.

@@ -71,9 +71,11 @@ interface Span {
   to: number;
   /** Journal entries of a day the period cuts through (`cutDays`). */
   hidden: readonly string[];
+  period: Period;
 }
 const spanOf = (p: Period, hidden: readonly string[], now: number, before?: number | null): Span => ({
   hidden,
+  period: p,
   from: p.dataFrom,
   to: Math.min(p.dataTo ?? Infinity, now + 1, before ?? Infinity),
 });
@@ -261,7 +263,9 @@ const readJournal: Reader = async (userId, span, scope) => {
     .where(and(live(t, userId), within(t.timestamp, span), notHidden(span)))
     .orderBy(desc(t.timestamp))
     .limit(PAGE_ROWS + 1);
-  return rows.map((stored) => {
+  // Checked again on what was read: an entry can arrive after `hidden` was made.
+  const shown = rows.filter((r) => r.timePrecision !== "day" || !cutsDay(span.period, r.timestamp, safeZone(r.timezone)));
+  return shown.map((stored) => {
     const r = decryptRowFields("journalEntries", stored, userId);
     const where = r.places.map(placeLabel).join("; ");
     const strength = r.severity !== null && `${r.severity}/10 ${severityWord(r.severity)}`;

@@ -79,6 +79,13 @@ describe("times", () => {
   });
 });
 
+it("keeps old whole-day limits without a zone when only the last day of access changes", () => {
+  const was = doctor({ zone: null });
+  const f = formFor(was, BERLIN, NOW);
+  expect(request({ ...f, ends: "2027-02-01" }, was).zone).toBeNull();
+  expect(request({ ...f, ends: "2027-02-01", endsTime: "12:00" }, was).zone).toBe(BERLIN);
+});
+
 describe("editing", () => {
   it("shows the days it was given and changes nothing by itself", () => {
     const was = doctor({ expiresAt: Date.UTC(2027, 0, 20, 23) });

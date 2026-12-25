@@ -101,7 +101,8 @@ export function checkForm(form: DoctorForm, zone: string, was?: Doctor, now = Da
   if (period.dataTo !== null && period.dataTo <= period.dataFrom) return wrong("to", '"Logs to" is before "Logs from".');
   if (!form.scope.length) return wrong("scope", "Pick at least one metric in Filter.");
   const code = form.code.trim();
-  return { ok: true, request: { name, email, scope: [...form.scope], ...period, ...(!sameEnd && expiresAt !== null && { zone }), expiresAt, patientName: form.patientName.trim(), emailSubject: form.emailSubject.trim(), note: form.note.trim(), emailCode: form.emailCode, ...(code && { code }) } };
+  // A whole last day needs no zone: saving one would turn old whole-day limits into times.
+  return { ok: true, request: { name, email, scope: [...form.scope], ...period, ...(!sameEnd && form.endsTime && { zone }), expiresAt, patientName: form.patientName.trim(), emailSubject: form.emailSubject.trim(), note: form.note.trim(), emailCode: form.emailCode, ...(code && { code }) } };
 }
 
 /** Eight random digits. Never a code that is easy to guess. */

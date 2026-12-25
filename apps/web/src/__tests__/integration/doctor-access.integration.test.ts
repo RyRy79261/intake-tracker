@@ -95,6 +95,15 @@ async function edit(id: string, over: Edit = {}): Promise<Response> {
   const { code: _code, patientName: _name, ...rest } = input();
   return (await routes.doctor()).PUT(request("/x", "PUT", { ...rest, ...over }), withId(id));
 }
+/** Runs `change` in place of the next query for exactly these columns, which then answers `rows`: a change that comes in between. */
+function between(columns: string[], change: () => Promise<unknown>, rows: unknown[]): void {
+  const select = ctx.db.select.bind(ctx.db) as (fields?: object) => unknown;
+  const spy = vi.spyOn(ctx.db, "select").mockImplementation(((fields?: object) => {
+    if (Object.keys(fields ?? {}).join() !== columns.join()) return fields ? select(fields) : select();
+    spy.mockRestore();
+    return { from: () => ({ where: () => change().then(() => rows) }) };
+  }) as never);
+}
 const revoke = async (id: string) => (await routes.revoke()).POST(request("/x", "POST"), withId(id));
 async function list(): Promise<Doctor[]> {
   const res = await (await routes.doctors()).GET(request("/x"), none);
@@ -308,6 +317,30 @@ describe("signing in", () => {
       expect(last().text).toContain("It is not in this email.");
       const [row] = await ctx.db.select().from(schema.shareGrants).where(eq(schema.shareGrants.id, id));
       expect(JSON.stringify(row)).not.toMatch(/2204/);
+    });
+
+    it("never takes the code to an address it was not meant for", async () => {
+      const { id } = await add({ emailCode: true });
+      tick(MIN);
+      const before = count();
+      // The address changes, without the code, while a resend with the code is on its way.
+      between(["n", "last"], () => edit(id, { email: "shared@example.com", emailCode: false }), [{ n: 0, last: null }]);
+      expect(await emailed(await invite(id, CODE))).toBe(false);
+      expect(since(before).map((m) => m.to)).toEqual(["shared@example.com"]);
+      expect(since(before)[0]!.text).not.toContain(CODE);
+    });
+
+    it("counts as sent when only the log could not be written", async () => {
+      const { id } = await add();
+      tick(MIN);
+      const before = count();
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      vi.spyOn(ctx.db, "insert").mockImplementationOnce(() => {
+        throw new Error("down");
+      });
+      expect(await emailed(await invite(id))).toBe(true);
+      expect(since(before)).toHaveLength(1);
+      expect(await events(id)).toEqual(["invited", "created"]);
     });
 
     it("goes out again only when someone gets access they did not have", async () => {
@@ -668,6 +701,15 @@ describe("what a doctor reads", () => {
       ["Out of breath", `“${words}” Chest`],
       ["Still going…", `“${words}” Chest`],
     ]);
+  });
+
+  it("leaves out a day's entry that arrives while the record is being read", async () => {
+    const entry = { id: "late", userId: owner, words: "Late", finding: "Late", kind: "event" as const, places: [], severity: null, timePrecision: "day" as const, timestamp: START - HOUR, ...sync(START) };
+    const { link } = await add({ scope: ["journal"], dataTo: START - MIN, zone: "Europe/Berlin" });
+    const cookie = await enter(link);
+    between(["id", "timestamp", "timezone"], () => ctx.db.insert(schema.journalEntries).values(entry), []);
+    expect((await read(cookie)).body.rows).toEqual([]);
+    expect((await read(cookie)).body).toMatchObject({ rows: [], counts: { journal: 0 } });
   });
 
   it("gives nothing more when the page's own request asks for more", async () => {

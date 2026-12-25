@@ -253,7 +253,7 @@ export const update = (caller: Caller, id: string, input: UpdateInput) =>
           dataFrom: input.logsFrom === undefined ? undefined : next.dataFrom,
           dataTo: input.logsTo === undefined ? undefined : next.dataTo,
           expiresAt: input.accessEnds === undefined ? undefined : next.expiresAt,
-          zone: [input.logsFrom, input.logsTo, input.accessEnds].some((m) => m !== undefined) ? zone : undefined,
+          zone: input.logsFrom !== undefined || input.logsTo !== undefined || input.accessEnds?.includes("T") ? zone : undefined,
           patientName: input.patientName,
           emailSubject: input.emailSubject,
           note: input.note,

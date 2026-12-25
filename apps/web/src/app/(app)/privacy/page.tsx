@@ -153,8 +153,9 @@ export default function PrivacyPolicyPage() {
           after the access ends, when you remove the doctor, or with your
           account. The emails are sent by Resend, which keeps them for 30 days
           in the US. They contain the doctor&apos;s address, your name and a
-          link; the first one also has your subject and note as you wrote them.
-          They do not contain health data of their own, and never the code.
+          link. The invitation also has your subject and note as you wrote them,
+          and the code unless you turn that off. The email that signs them in
+          never has the code. We add no health data to either.
         </p>
         <p>
           If you connect the Claude connector and approve doctor access, Claude
