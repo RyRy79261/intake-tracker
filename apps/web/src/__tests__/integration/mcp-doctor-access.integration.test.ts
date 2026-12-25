@@ -26,6 +26,7 @@ vi.mock("@/lib/auth-middleware", () => ({ withAuth: vi.fn() }));
 const dir = mkdtempSync(path.join(tmpdir(), "mcp-care-mail-"));
 const MAIL = path.join(dir, "mail.jsonl");
 const OTHER = "other-owner";
+const AUDITED = "audited-owner";
 const ZONE = "Europe/Berlin";
 const NOW = Date.UTC(2027, 0, 15, 12);
 const COOKIE = "__Host-shared-record";
@@ -101,7 +102,7 @@ beforeAll(async () => {
   vi.stubEnv("VERCEL_URL", undefined);
   vi.stubEnv("VERCEL_BRANCH_URL", undefined);
   ctx = await setupTestDb();
-  await ctx.pool.query("INSERT INTO neon_auth.users_sync (id) VALUES ($1)", [OTHER]);
+  await ctx.pool.query("INSERT INTO neon_auth.users_sync (id) VALUES ($1), ($2)", [OTHER, AUDITED]);
 }, 120_000);
 afterAll(async () => {
   vi.useRealTimers();
@@ -248,9 +249,11 @@ describe("Claude sets up a doctor", () => {
   });
 
   it("writes no name, address, code or link to the audit log", async () => {
-    const { code, link } = await claude<Saved>("add_doctor", { ...DOCTOR, note: "Private words" });
+    // The log is written after the answer, so the test before this one can still
+    // add its own row. An owner of its own keeps the two apart.
+    const { code, link } = await (await connect(AUDITED))<Saved>("add_doctor", { ...DOCTOR, note: "Private words" });
     await vi.waitFor(async () => {
-      const { rows } = await ctx.pool.query("SELECT t::text AS all FROM mcp_audit_log t");
+      const { rows } = await ctx.pool.query("SELECT t::text AS all FROM mcp_audit_log t WHERE user_id = $1", [AUDITED]);
       expect(rows).toHaveLength(1);
       for (const secret of ["Adler", "adler", code, secretOf(link), "Private words"]) expect(rows[0].all).not.toContain(secret);
     });
